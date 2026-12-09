@@ -3,6 +3,7 @@
  */
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type {
+  ActionStep,
   ActivityMeta,
   ActivityRecord,
   ActivityType,
@@ -17,15 +18,19 @@ import type {
   SeriesRecord,
   StudentProfile,
 } from "./types";
-import { ACTIVITY_NOTE, FOLDERS, GROUP_NOTE, SERIES_NOTE, STUDENT_NOTE, SUBFOLDERS } from "./types";
+import { ACTION_PROCESS_REPORT_NOTE, ACTIVITY_NOTE, FOLDERS, GROUP_NOTE, SERIES_NOTE, STUDENT_NOTE, SUBFOLDERS } from "./types";
 import { studentTargetsYamlLines, targetYamlLines } from "./targets";
+import { applyArtifactLinks, relativeArtifactPath } from "./artifactLinksCore";
+import { readArtifactLinkStore } from "./artifactLinks";
 import {
   activityFolderName,
   activityReportFileName,
   asRecord,
   asString,
+  asStringArray,
   classifyFile,
   groupRoot,
+  normalizeActionSteps,
   normalizeActivityMeta,
   normalizeActivityType,
   normalizeGroupMeta,
@@ -554,7 +559,12 @@ function renderGroupNote(meta: GroupMeta): string {
   return lines.join("\n");
 }
 
-export async function createStudentProfile(app: App, settings: AssessmentSettings, name: string): Promise<string> {
+export async function createStudentProfile(
+  app: App,
+  settings: AssessmentSettings,
+  name: string,
+  aliases: string[] = [],
+): Promise<string> {
   const clean = sanitizeName(name);
   const folder = `${studentRoot(settings)}/${clean}`;
   await ensureFolder(app, folder);
@@ -604,6 +614,14 @@ export async function findActivityReportPath(app: App, record: ActivityRecord): 
   return null;
 }
 
+export async function findActionProcessReportPath(
+  app: App,
+  record: ActivityRecord,
+): Promise<string | null> {
+  const path = `${record.folder}/${SUBFOLDERS.reports}/${ACTION_PROCESS_REPORT_NOTE}`;
+  return (await pathExists(app, path)) ? path : null;
+}
+
 export async function listStudentProfiles(app: App, settings: AssessmentSettings): Promise<StudentProfile[]> {
   const folders = await listFolders(app, studentRoot(settings));
   const profiles: StudentProfile[] = [];
@@ -623,13 +641,39 @@ export async function listStudentProfiles(app: App, settings: AssessmentSettings
       }
       const name = asString(raw.name) || folder.split("/").pop() || "";
       const alias = asString(raw.alias ?? raw.external_name ?? raw.public_name);
-      if (name) profiles.push({ name, alias, notePath });
+      const aliases = asStringArray(raw.aliases ?? raw.nicknames);
+      if (name) profiles.push({ name, alias, aliases, notePath });
     } catch {
       /* 跳过读不出来的旧档案 */
     }
   }
   profiles.sort((a, b) => a.name.localeCompare(b.name, "zh"));
   return profiles;
+}
+
+function renderStepSectionLines(steps: ActionStep[]): string[] {
+  const lines: string[] = [];
+  lines.push("## 行动步骤");
+  lines.push("");
+  if (!steps.length) {
+    lines.push("（待补充：本次行动按步骤记录，每个步骤包含内容、时长和资源。）");
+    return lines;
+  }
+  for (const step of steps) {
+    lines.push(`### ${step.order}. ${step.content}`);
+    lines.push("");
+    if (step.duration) lines.push(`- 预计时长：${step.duration} 分钟`);
+    if (step.goalRefs.length) lines.push(`- 关联目标：${step.goalRefs.join("、")}`);
+    if (step.resources.length) {
+      lines.push("- 资源：");
+      for (const resource of step.resources) {
+        const location = resource.path ? `（${resource.path}）` : resource.url ? `（${resource.url}）` : "";
+        lines.push(`  - ${resource.type}：${resource.title}${location}`);
+      }
+    }
+    lines.push("");
+  }
+  return lines;
 }
 
 function renderActivityNote(meta: ActivityMeta): string {
@@ -657,6 +701,32 @@ function renderActivityNote(meta: ActivityMeta): string {
   lines.push("goals:");
   for (const goal of meta.goals) lines.push(`  - ${yamlValue(goal)}`);
   if (!meta.goals.length) lines.push("  []");
+  lines.push("steps:");
+  if (!(meta.steps ?? []).length) {
+    lines.push("  []");
+  } else {
+    for (const step of meta.steps ?? []) {
+      lines.push(`  - id: ${yamlValue(step.id)}`);
+      lines.push(`    order: ${step.order}`);
+      lines.push(`    content: ${yamlValue(step.content)}`);
+      if (step.duration) lines.push(`    duration: ${step.duration}`);
+      lines.push("    goalRefs:");
+      for (const goal of step.goalRefs) lines.push(`      - ${yamlValue(goal)}`);
+      if (!step.goalRefs.length) lines.push("      []");
+      lines.push("    resources:");
+      if (!step.resources.length) {
+        lines.push("      []");
+      } else {
+        for (const resource of step.resources) {
+          lines.push(`      - type: ${yamlValue(resource.type)}`);
+          lines.push(`        title: ${yamlValue(resource.title)}`);
+          if (resource.path) lines.push(`        path: ${yamlValue(resource.path)}`);
+          if (resource.url) lines.push(`        url: ${yamlValue(resource.url)}`);
+        }
+      }
+    }
+  }
+  if (meta.steps_status === "needs_review") lines.push('steps_status: "needs_review"');
   lines.push(`framework: ${yamlValue(meta.framework)}`);
   lines.push("framework_refs:");
   for (const ref of meta.framework_refs ?? []) {
@@ -694,9 +764,10 @@ function renderActivityNote(meta: ActivityMeta): string {
     lines.push("（导师补充：本次行动希望孩子发展什么？）");
   }
   lines.push("");
-  lines.push("## 行动流程");
+  lines.push(...renderStepSectionLines(meta.steps ?? []));
+  lines.push("## 行动流程补充");
   lines.push("");
-  lines.push("（导师补充：环节、时间、分组、任务。）");
+  lines.push("（可选：其他流程说明、分组或注意事项。）");
   lines.push("");
   lines.push("## 观察记录");
   lines.push("");
@@ -752,6 +823,8 @@ export async function createActivity(
     mentor: input.mentor.trim(),
     participants,
     goals,
+    steps: normalizeActionSteps(input.steps),
+    steps_status: "ready",
     framework: seriesRecord?.meta.framework_refs?.[0]?.id || resolveFrameworkPath(settings),
     framework_refs: (() => {
       const refs = seriesRecord?.meta.framework_refs?.length
@@ -806,12 +879,49 @@ export async function updateActivityStatus(app: App, folder: string, status: str
   }
 }
 
+export async function updateActivitySteps(
+  app: App,
+  folder: string,
+  steps: ActionStep[],
+): Promise<void> {
+  const notePath = await findEntityNote(app, folder, "action");
+  if (!notePath) throw new Error("找不到行动笔记，无法保存步骤。");
+  const file = app.vault.getAbstractFileByPath(normalizePath(notePath));
+  if (!(file instanceof TFile)) throw new Error("行动笔记不是可编辑文件。");
+  await app.fileManager.processFrontMatter(file, (frontmatter) => {
+    const data = frontmatter as Record<string, unknown>;
+    data.steps = steps;
+    data.steps_status = "ready";
+    data.updated = nowISO();
+  });
+
+  const markdown = await readText(app, notePath);
+  const { frontmatter, body } = splitFrontmatter(markdown);
+  const section = renderStepSectionLines(steps).join("\n").trimEnd();
+  const heading = "## 行动步骤";
+  const start = body.indexOf(heading);
+  let nextBody: string;
+  if (start >= 0) {
+    const afterHeading = body.slice(start + heading.length);
+    const next = /\n##\s+/.exec(afterHeading);
+    const end = next ? start + heading.length + next.index + 1 : body.length;
+    nextBody = `${body.slice(0, start)}${section}\n\n${body.slice(end).replace(/^\n+/, "")}`;
+  } else {
+    const anchor = body.indexOf("## 观察记录");
+    nextBody = anchor >= 0
+      ? `${body.slice(0, anchor)}${section}\n\n${body.slice(anchor)}`
+      : `${body.trimEnd()}\n\n${section}\n`;
+  }
+  await writeText(app, notePath, `---\n${frontmatter}\n---\n${nextBody}`);
+}
+
 export async function listArtifacts(app: App, activityFolder: string): Promise<ArtifactInfo[]> {
   const materials = `${activityFolder}/${SUBFOLDERS.materials}`;
   const files = await walkFiles(app, materials);
   const transcriptFolder = `${activityFolder}/${SUBFOLDERS.transcripts}`;
   const descriptionPath = `${transcriptFolder}/${"图像说明.md"}`;
   const descriptions = (await pathExists(app, descriptionPath)) ? await readText(app, descriptionPath) : "";
+  const linkStore = await readArtifactLinkStore(app, activityFolder);
   const out: ArtifactInfo[] = [];
   for (const file of files) {
     const name = file.split("/").pop() ?? file;
@@ -819,6 +929,7 @@ export async function listArtifacts(app: App, activityFolder: string): Promise<A
     const hasTranscript = await pathExists(app, `${transcriptFolder}/${stemOf(name)}.md`);
     out.push({
       path: file,
+      relativePath: relativeArtifactPath(activityFolder, file),
       name,
       stem: stemOf(name),
       kind: classifyFile(name),
@@ -829,7 +940,7 @@ export async function listArtifacts(app: App, activityFolder: string): Promise<A
     });
   }
   out.sort((a, b) => a.name.localeCompare(b.name, "zh"));
-  return out;
+  return applyArtifactLinks(out, linkStore);
 }
 
 export interface TextBlock {

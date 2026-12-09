@@ -17,7 +17,7 @@ process.on("exit", () => {
   }
 });
 
-for (const file of ["types.ts", "core.ts", "targets.ts", "plan.ts", "prompt.ts", "report.ts", "http.ts", "ocr.ts", "asr.ts"]) {
+for (const file of ["types.ts", "core.ts", "targets.ts", "plan.ts", "prompt.ts", "report.ts", "http.ts", "ocr.ts", "asr.ts", "artifactLinksCore.ts"]) {
   const source = fs.readFileSync(path.join(root, "src", file), "utf8");
   const out = ts.transpileModule(source, {
     fileName: file,
@@ -38,6 +38,7 @@ const plan = require(path.join(outDir, "plan.js"));
 const report = require(path.join(outDir, "report.js"));
 const ocr = require(path.join(outDir, "ocr.js"));
 const asr = require(path.join(outDir, "asr.js"));
+const artifactLinks = require(path.join(outDir, "artifactLinksCore.js"));
 
 let passed = 0;
 const failures = [];
@@ -635,6 +636,97 @@ test("deepseekAsrEndpoint 与结果解析", () => {
   expect(result.segments, []);
 });
 
+/* ---------------- 行动步骤 ---------------- */
+
+test("normalizeActionSteps keeps order, duration, resources and optional goals", () => {
+  const steps = core.normalizeActionSteps([
+    {
+      id: "S02",
+      order: 2,
+      content: "讨论",
+      duration: "15",
+      goalRefs: ["CCD.3"],
+      resources: [{ type: "学习单", title: "记录单", path: "素材/a.pdf" }],
+    },
+    {
+      id: "S01",
+      order: 1,
+      content: "导入",
+      duration: 10,
+      resources: [{ type: "未知类型", title: "视频", url: "https://example.com/a" }],
+    },
+    { id: "S03", order: 3, content: "   " },
+  ]);
+  expect(steps.length, 2);
+  expect(steps[0].id, "S01");
+  expect(steps[0].order, 1);
+  expect(steps[0].content, "导入");
+  expect(steps[0].duration, 10);
+  expect(steps[0].resources[0].type, "其他");
+  expect(steps[0].resources[0].url, "https://example.com/a");
+  expect(steps[1].goalRefs, ["CCD.3"]);
+  expect(steps[1].resources[0].path, "素材/a.pdf");
+});
+
+test("normalizeActivityMeta parses steps frontmatter", () => {
+  const meta = core.normalizeActivityMeta(
+    {
+      title: "步骤测试",
+      steps: [
+        { id: "S01", order: 1, content: "共读", duration: 20, goalRefs: ["SDU.1"] },
+      ],
+    },
+    "2026-12-09_步骤测试",
+  );
+  expect(meta.steps.length, 1);
+  expect(meta.steps[0].content, "共读");
+  expect(meta.steps[0].goalRefs, ["SDU.1"]);
+  expect(meta.steps_status, "ready");
+
+  const legacy = core.normalizeActivityMeta({ title: "legacy action" }, "2026-12-09_legacy");
+  expect(legacy.steps.length, 0);
+  expect(legacy.steps_status, "needs_review");
+});
+
+/* ---------------- 素材关联 ---------------- */
+
+test("artifact link paths and store normalize", () => {
+  expect(artifactLinks.relativeArtifactPath("01_项目/行动", "01_项目/行动/素材/a.jpg"), "素材/a.jpg");
+  const store = artifactLinks.normalizeArtifactLinkStore({
+    version: 1,
+    links: {
+      "素材/a.jpg": { stepId: "S01", relatedStepIds: ["S02", "S02", "S01"] },
+      "素材/b.pdf": { relatedStepIds: ["S03"] },
+    },
+  });
+  expect(store.links["素材/a.jpg"].stepId, "S01");
+  expect(store.links["素材/a.jpg"].relatedStepIds, ["S02"]);
+  expect(store.links["素材/b.pdf"].stepId, undefined);
+});
+
+test("artifact links apply to artifacts and filter suggestions", () => {
+  const store = { version: 1, links: { "素材/a.jpg": { stepId: "S01", relatedStepIds: ["S02"] } } };
+  const artifacts = artifactLinks.applyArtifactLinks(
+    [{ path: "01_项目/行动/素材/a.jpg", relativePath: "素材/a.jpg", name: "a.jpg", stem: "a", kind: "image", size: 1, mtime: 0, hasTranscript: false, hasDescription: false }],
+    store,
+  );
+  expect(artifacts[0].stepId, "S01");
+  expect(artifacts[0].relatedStepIds, ["S02"]);
+
+  const suggestions = artifactLinks.normalizeSuggestedLinks(
+    { links: [
+      { artifact: "素材/a.jpg", stepId: "S01", relatedStepIds: ["S02"], confidence: 2, reason: "ok" },
+      { artifact: "素材/missing.jpg", stepId: "S01" },
+      { artifact: "素材/b.pdf", stepId: "S99" },
+    ] },
+    ["素材/a.jpg", "素材/b.pdf"],
+    ["S01", "S02"],
+  );
+  expect(suggestions.length, 1);
+  expect(suggestions[0].confidence, 1);
+  expect(suggestions[0].relatedStepIds, ["S02"]);
+});
+
 /* ---------------- 结果 ---------------- */
 
 console.log("");
@@ -642,3 +734,4 @@ console.log(`通过 ${passed} 项，失败 ${failures.length} 项。`);
 if (failures.length) {
   process.exitCode = 1;
 }
+

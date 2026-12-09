@@ -31,6 +31,7 @@ import { chatJson } from "./ai";
 import { renderStageReport } from "./report";
 import {
   ensureFolder,
+  findActionProcessReportPath,
   findActivityReportPath,
   findStudentNote,
   listActivities,
@@ -148,6 +149,14 @@ async function loadActivityBlock(
     return {
       label: `${record.meta.date}_${record.meta.title}`,
       text: await readText(app, reportPath),
+      priority: 10,
+    };
+  }
+  const processPath = await findActionProcessReportPath(app, record);
+  if (processPath) {
+    return {
+      label: `${record.meta.date}_${record.meta.title}_过程记录`,
+      text: await readText(app, processPath),
       priority: 10,
     };
   }
@@ -279,7 +288,7 @@ export async function generateProjectOverviewReport(
 
   progress.status(`汇总「${projectName}」的 ${activities.length} 次行动、${participants.length} 位同学…`);
   const blocks = await collectOverviewBlocks(app, activities, participants, progress);
-  if (!blocks.length) throw new Error("项目内还没有行动报告或证据，请先生成行动报告。");
+  if (!blocks.length) throw new Error("项目内还没有行动过程记录或证据，请先生成行动过程记录。");
 
   const projectSeries = (await listSeriesRecords(app, settings)).find((item) => item.meta.title === projectName);
   const frameworkMeta = await reportFramework(app, settings, projectSeries?.meta.framework_refs);
@@ -403,7 +412,7 @@ export async function generateStageReport(
     if (block) blocks.push(block);
   }
   if (!blocks.length) {
-    throw new Error("这些行动还没有生成成长报告或证据，先逐个生成行动成长报告。");
+    throw new Error("这些行动还没有过程记录或证据，先逐个生成行动过程记录。");
   }
 
   const frameworkMeta = await reportFramework(app, settings);
@@ -480,7 +489,7 @@ export async function generateSeriesReport(
     if (block) blocks.push(block);
   }
   if (!blocks.length) {
-    throw new Error("项目内还没有行动报告或证据，先逐个生成行动成长报告。");
+    throw new Error("项目内还没有行动过程记录或证据，先逐个生成行动过程记录。");
   }
 
   const projectSeries = (await listSeriesRecords(app, settings)).find((item) => item.meta.title === seriesName);

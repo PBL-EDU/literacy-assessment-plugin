@@ -3,6 +3,7 @@
  */
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile } from "obsidian";
 import type {
+  ActionStep,
   ActivityType,
   FrameworkDefinition,
   FrameworkGoal,
@@ -13,6 +14,8 @@ import type {
   NewSeriesInput,
   SeriesType,
   AssessmentSettings,
+  StepResource,
+  StepResourceType,
   StudentTargetOverride,
 } from "./types";
 import { hashString, parseParticipants, todayISO } from "./core";
@@ -316,6 +319,73 @@ function targetListLabel(frameworks: FrameworkDefinition[], target: TargetRef): 
   return `${base}（预期成果：${targetExpectedOutcome(frameworks, target)}）`;
 }
 
+interface StepDraft {
+  id: string;
+  content: string;
+  duration: string;
+  resourcesText: string;
+  goalRefsText: string;
+}
+
+const STEP_RESOURCE_TYPES: StepResourceType[] = ["图书", "视频", "学习单", "链接", "其他"];
+
+function nextStepId(steps: StepDraft[]): string {
+  let max = 0;
+  for (const step of steps) {
+    const match = /^S(\d+)$/i.exec(step.id);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `S${String(max + 1).padStart(2, "0")}`;
+}
+
+function newStepDraft(id: string): StepDraft {
+  return { id, content: "", duration: "", resourcesText: "", goalRefsText: "" };
+}
+
+function parseResourceLines(text: string): StepResource[] {
+  const out: StepResource[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split("|").map((part) => part.trim());
+    const first = parts[0] ?? "";
+    const second = parts[1] ?? "";
+    const third = parts[2] ?? "";
+    const knownType = STEP_RESOURCE_TYPES.includes(first as StepResourceType);
+    const type = knownType ? (first as StepResourceType) : "其他";
+    const title = knownType ? second : first;
+    if (!title) continue;
+    const location = knownType ? third : second;
+    const resource: StepResource = { type, title };
+    if (location) {
+      if (/^https?:\/\//i.test(location)) resource.url = location;
+      else resource.path = location;
+    }
+    out.push(resource);
+  }
+  return out;
+}
+
+function normalizeStepDrafts(drafts: StepDraft[]): ActionStep[] {
+  return drafts
+    .map((draft, index) => {
+      const content = draft.content.trim();
+      const duration = Number(draft.duration);
+      return {
+        id: draft.id || `S${String(index + 1).padStart(2, "0")}`,
+        order: index + 1,
+        content,
+        ...(Number.isFinite(duration) && duration > 0 ? { duration: Math.round(duration) } : {}),
+        resources: parseResourceLines(draft.resourcesText),
+        goalRefs: draft.goalRefsText
+          .split(/[，,、;；\n]/)
+          .map((item) => item.trim())
+          .filter(Boolean),
+      };
+    })
+    .filter((step) => step.content);
+}
+
 export class NewActivityModal extends Modal {
   private input: NewActivityInput;
   private selectedStudents = new Set<string>();
@@ -325,6 +395,8 @@ export class NewActivityModal extends Modal {
   private sequenceSelect: HTMLSelectElement | null = null;
   private targetBox: HTMLElement | null = null;
   private gapBox: HTMLElement | null = null;
+  private stepsBox: HTMLElement | null = null;
+  private steps: StepDraft[] = [newStepDraft("S01")];
   private studentTargets: Record<string, StudentTargetOverride[]> = {};
 
   constructor(
@@ -487,6 +559,18 @@ export class NewActivityModal extends Modal {
     this.renderActionTargets();
 
     new Setting(contentEl)
+      .setName("行动步骤")
+      .setDesc("按顺序逐步填写；每个步骤是最小活动单元。资源每行格式：类型 | 名称 | 路径或链接")
+      .addButton((button) =>
+        button.setButtonText("+ 添加步骤").onClick(() => {
+          this.steps.push(newStepDraft(nextStepId(this.steps)));
+          this.renderSteps();
+        }),
+      );
+    this.stepsBox = contentEl.createDiv({ cls: "la-step-list" });
+    this.renderSteps();
+
+    new Setting(contentEl)
       .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
       .addButton((button) =>
         button
@@ -499,6 +583,65 @@ export class NewActivityModal extends Modal {
     hint.setText(
       "创建后：素材放进 素材/，导师复盘放进 观察/，再运行「扫描素材」和「AI 整理素材」。\n得到录音可以点「同步得到」，按录音时间与内容自动匹配。",
     );
+  }
+
+  private renderSteps(): void {
+    if (!this.stepsBox) return;
+    this.stepsBox.empty();
+    this.steps.forEach((step, index) => {
+      const card = this.stepsBox!.createDiv({ cls: "la-step-card" });
+      const head = card.createDiv({ cls: "la-step-head" });
+      head.createSpan({ cls: "la-step-title", text: `步骤 ${index + 1} · ${step.id}` });
+      const remove = head.createEl("button", { cls: "la-btn la-btn-small", text: "删除" });
+      remove.onclick = () => {
+        if (this.steps.length <= 1) {
+          new Notice("至少保留一个行动步骤。");
+          return;
+        }
+        this.steps.splice(index, 1);
+        this.renderSteps();
+      };
+
+      new Setting(card)
+        .setName("内容")
+        .addTextArea((area) => {
+          area.setPlaceholder("例如：共读绘本，讨论主人公的选择").setValue(step.content).onChange((value) => {
+            step.content = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("预计时长（分钟）")
+        .addText((text) => {
+          text.inputEl.type = "number";
+          text.inputEl.min = "0";
+          text.setValue(step.duration).onChange((value) => {
+            step.duration = value;
+          });
+        });
+
+      new Setting(card)
+        .setName("资源")
+        .setDesc("每行：类型 | 名称 | 路径或链接；可留空")
+        .addTextArea((area) => {
+          area.setPlaceholder("图书 | 《XXX》 | 素材/XXX.pdf\n学习单 | 我的选择记录单 | 素材/学习单.pdf")
+            .setValue(step.resourcesText)
+            .onChange((value) => {
+              step.resourcesText = value;
+            });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("关联目标（可选）")
+        .setDesc("例如：CCD.3, SDU.1；不填也可以")
+        .addText((text) =>
+          text.setPlaceholder("CCD.3, SDU.1").setValue(step.goalRefsText).onChange((value) => {
+            step.goalRefsText = value;
+          }),
+        );
+    });
   }
 
   private renderActionTargets(): void {
@@ -609,6 +752,11 @@ export class NewActivityModal extends Modal {
       new Notice("至少选一个参与同学或小组。");
       return;
     }
+    const steps = normalizeStepDrafts(this.steps);
+    if (!steps.length) {
+      new Notice("至少填写一个行动步骤的内容。");
+      return;
+    }
     const targetLabels = [...this.selectedTargets.values()].map((target) =>
       targetListLabel(this.options.frameworks, target),
     );
@@ -631,6 +779,7 @@ export class NewActivityModal extends Modal {
     this.input.student_targets = this.studentTargets;
     this.input.participantsText = participants.join("、");
     this.input.goalsText = targetLabels.join("\n");
+    this.input.steps = steps;
     this.input.groups = [...this.selectedGroups];
     this.input.title = this.input.title.trim();
     this.close();
@@ -657,6 +806,125 @@ export class NewActivityModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty();
+  }
+}
+
+export class EditActivityStepsModal extends Modal {
+  private steps: StepDraft[];
+  private stepsBox: HTMLElement | null = null;
+
+  constructor(
+    app: App,
+    private readonly activityTitle: string,
+    steps: ActionStep[],
+    private readonly onSubmit: (steps: ActionStep[]) => void,
+  ) {
+    super(app);
+    this.steps = steps.length
+      ? steps.map((step) => ({
+          id: step.id,
+          content: step.content,
+          duration: step.duration ? String(step.duration) : "",
+          resourcesText: step.resources
+            .map((resource) => [resource.type, resource.title, resource.path || resource.url || ""].filter(Boolean).join(" | "))
+            .join("\n"),
+          goalRefsText: step.goalRefs.join(", "),
+        }))
+      : [newStepDraft("S01")];
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(`编辑行动步骤：${this.activityTitle}`);
+    const { contentEl } = this;
+    contentEl.createEl("p", {
+      cls: "la-hint",
+      text: "按顺序编辑步骤。资源每行格式：类型 | 名称 | 路径或链接。关联目标可选。",
+    });
+    new Setting(contentEl).addButton((button) =>
+      button.setButtonText("+ 添加步骤").onClick(() => {
+        this.steps.push(newStepDraft(nextStepId(this.steps)));
+        this.renderSteps();
+      }),
+    );
+    this.stepsBox = contentEl.createDiv({ cls: "la-step-list" });
+    this.renderSteps();
+    new Setting(contentEl)
+      .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
+      .addButton((button) =>
+        button
+          .setButtonText("保存步骤")
+          .setCta()
+          .onClick(() => this.submit()),
+      );
+  }
+
+  private renderSteps(): void {
+    if (!this.stepsBox) return;
+    this.stepsBox.empty();
+    this.steps.forEach((step, index) => {
+      const card = this.stepsBox!.createDiv({ cls: "la-step-card" });
+      const head = card.createDiv({ cls: "la-step-head" });
+      head.createSpan({ cls: "la-step-title", text: `步骤 ${index + 1} · ${step.id}` });
+      const remove = head.createEl("button", { cls: "la-btn la-btn-small", text: "删除" });
+      remove.onclick = () => {
+        if (this.steps.length <= 1) {
+          new Notice("至少保留一个行动步骤。");
+          return;
+        }
+        this.steps.splice(index, 1);
+        this.renderSteps();
+      };
+
+      new Setting(card)
+        .setName("内容")
+        .addTextArea((area) => {
+          area.setPlaceholder("例如：共读绘本，讨论主人公的选择").setValue(step.content).onChange((value) => {
+            step.content = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("预计时长（分钟）")
+        .addText((text) => {
+          text.inputEl.type = "number";
+          text.inputEl.min = "0";
+          text.setValue(step.duration).onChange((value) => {
+            step.duration = value;
+          });
+        });
+
+      new Setting(card)
+        .setName("资源")
+        .setDesc("每行：类型 | 名称 | 路径或链接；可留空")
+        .addTextArea((area) => {
+          area.setPlaceholder("图书 | 《XXX》 | 素材/XXX.pdf\n学习单 | 我的选择记录单 | 素材/学习单.pdf")
+            .setValue(step.resourcesText)
+            .onChange((value) => {
+              step.resourcesText = value;
+            });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("关联目标（可选）")
+        .setDesc("例如：CCD.3, SDU.1；不填也可以")
+        .addText((text) =>
+          text.setPlaceholder("CCD.3, SDU.1").setValue(step.goalRefsText).onChange((value) => {
+            step.goalRefsText = value;
+          }),
+        );
+    });
+  }
+
+  private submit(): void {
+    const steps = normalizeStepDrafts(this.steps);
+    if (!steps.length) {
+      new Notice("至少填写一个行动步骤的内容。");
+      return;
+    }
+    this.onSubmit(steps);
+    this.close();
   }
 }
 
@@ -938,10 +1206,11 @@ export class NewGroupModal extends Modal {
 
 export class NewStudentModal extends Modal {
   private name = "";
+  private aliases = "";
 
   constructor(
     app: App,
-    private readonly onSubmit: (name: string) => void,
+    private readonly onSubmit: (name: string, aliases: string[]) => void,
   ) {
     super(app);
   }
@@ -970,7 +1239,10 @@ export class NewStudentModal extends Modal {
               return;
             }
             this.close();
-            this.onSubmit(this.name.trim());
+            this.onSubmit(
+              this.name.trim(),
+              this.aliases.split(/[，,、;；\n]/).map((item) => item.trim()).filter(Boolean),
+            );
           }),
       );
   }

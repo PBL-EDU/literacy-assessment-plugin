@@ -3,6 +3,7 @@
  * 这里不 import Obsidian，方便用 Node 直接跑单测。
  */
 import type {
+  ActionStep,
   ActivityAssessment,
   ActivityMeta,
   ActivityType,
@@ -20,6 +21,7 @@ import type {
   SeriesMeta,
   StageAssessment,
   StudentAssessment,
+  StepResource,
   StudentTargetOverride,
   TargetRef,
   TeachingFeedback,
@@ -230,6 +232,45 @@ export function asStringArray(value: unknown): string[] {
     return splitList(value);
   }
   return [];
+}
+
+const STEP_RESOURCE_TYPES = new Set(["图书", "视频", "学习单", "链接", "其他"]);
+
+export function normalizeStepResources(value: unknown): StepResource[] {
+  if (!Array.isArray(value)) return [];
+  const out: StepResource[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const title = asString(record.title);
+    if (!title) continue;
+    const typeRaw = asString(record.type, "其他");
+    const type = STEP_RESOURCE_TYPES.has(typeRaw) ? (typeRaw as StepResource["type"]) : "其他";
+    const path = asString(record.path);
+    const url = asString(record.url);
+    out.push({ type, title, ...(path ? { path } : {}), ...(url ? { url } : {}) });
+  }
+  return out;
+}
+
+export function normalizeActionSteps(value: unknown): ActionStep[] {
+  if (!Array.isArray(value)) return [];
+  const out: ActionStep[] = [];
+  for (const [index, item] of value.entries()) {
+    const record = asRecord(item);
+    const content = asString(record.content);
+    if (!content) continue;
+    const rawDuration = asNumber(record.duration, 0);
+    const id = asString(record.id) || `S${String(index + 1).padStart(2, "0")}`;
+    out.push({
+      id,
+      order: Math.max(1, Math.round(asNumber(record.order, index + 1))),
+      content,
+      ...(rawDuration > 0 ? { duration: Math.round(rawDuration) } : {}),
+      resources: normalizeStepResources(record.resources),
+      goalRefs: asStringArray(record.goalRefs ?? record.goal_refs),
+    });
+  }
+  return out.sort((a, b) => a.order - b.order);
 }
 
 export function splitList(input: string): string[] {
@@ -593,6 +634,9 @@ export function normalizeActivityMeta(raw: Record<string, unknown>, folder: stri
     mentor: asString(raw.mentor),
     participants: asStringArray(raw.participants),
     goals: asStringArray(raw.goals),
+    steps: normalizeActionSteps(raw.steps),
+    steps_status:
+      raw.steps_status === "needs_review" || !Array.isArray(raw.steps) ? "needs_review" : "ready",
     framework: asString(raw.framework),
     framework_refs: normalizeFrameworkRefs(raw.framework_refs),
     targets: normalizeTargets(raw.targets),

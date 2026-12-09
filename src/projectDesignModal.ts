@@ -1,11 +1,13 @@
 import { App, Modal, Notice } from "obsidian";
 import type {
+  ActionStep,
   AssessmentSettings,
   FrameworkDefinition,
   NewActivityInput,
   NewSeriesInput,
 } from "./types";
 import { todayISO } from "./core";
+import type { StepResource, StepResourceType } from "./types";
 import { readProfile } from "./profile";
 import { createActivity, createSeries, openFile, readText, syncAllRelations, writeText } from "./vault";
 import {
@@ -32,6 +34,48 @@ function lines(value: string): string[] {
 
 function lineText(value: string[]): string {
   return value.join("\n");
+}
+
+const STEP_TYPES: StepResourceType[] = ["图书", "视频", "学习单", "链接", "其他"];
+
+function designResourceLines(step: ActionStep): string {
+  return step.resources
+    .map((resource) => [resource.type, resource.title, resource.path || resource.url || ""].filter(Boolean).join(" | "))
+    .join("\n");
+}
+
+function parseDesignResourceLines(text: string): StepResource[] {
+  const out: StepResource[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split("|").map((part) => part.trim());
+    const first = parts[0] || "";
+    const second = parts[1] || "";
+    const third = parts[2] || "";
+    const known = STEP_TYPES.includes(first as StepResourceType);
+    const type = known ? (first as StepResourceType) : "其他";
+    const title = known ? second : first;
+    if (!title) continue;
+    const location = known ? third : second;
+    const resource: StepResource = { type, title };
+    if (location) {
+      if (/^https?:\/\//i.test(location)) resource.url = location;
+      else resource.path = location;
+    }
+    out.push(resource);
+  }
+  return out;
+}
+
+function newDesignStep(index: number): ActionStep {
+  return {
+    id: `S${String(index + 1).padStart(2, "0")}`,
+    order: index + 1,
+    content: "",
+    resources: [],
+    goalRefs: [],
+  };
 }
 
 function targetText(target: DesignTarget): string {
@@ -283,6 +327,7 @@ export class ProjectDesignModal extends Modal {
         date: "",
         duration: "",
         goalIds: [],
+        steps: [newDesignStep(0)],
         flow: [],
         teacherMoves: [],
         studentTasks: [],
@@ -382,6 +427,7 @@ export class ProjectDesignModal extends Modal {
       label.createSpan({ text: `${target.goalId} ${target.title}` });
     }
 
+    this.renderActivitySteps(card, activity);
     this.renderListField(card, "行动流程", activity.flow, "一行一步");
     this.renderListField(card, "教师引导", activity.teacherMoves, "教师说什么、做什么");
     this.renderListField(card, "学生任务", activity.studentTasks, "学生具体做什么");
@@ -390,6 +436,76 @@ export class ProjectDesignModal extends Modal {
     this.renderListField(card, "证据计划", activity.evidencePlan, "学生产出或记录");
     this.renderListField(card, "差异化支持", activity.differentiation, "对不同学生的支持");
     this.renderListField(card, "风险与替代", activity.risks, "可能的问题和替代方案");
+  }
+
+  private renderActivitySteps(container: HTMLElement, activity: DesignActivity): void {
+    const box = container.createDiv({ cls: "la-design-steps" });
+    box.createDiv({ cls: "la-design-label", text: `行动步骤（${activity.steps.length}）` });
+    activity.steps.forEach((step, index) => {
+      const row = box.createDiv({ cls: "la-design-step" });
+      const head = row.createDiv({ cls: "la-design-step-head" });
+      head.createSpan({ text: `步骤 ${index + 1}` });
+      const remove = head.createEl("button", { cls: "la-btn la-btn-small", text: "删除" });
+      remove.onclick = () => {
+        if (activity.steps.length <= 1) {
+          new Notice("每个行动至少保留一个步骤。");
+          return;
+        }
+        activity.steps.splice(index, 1);
+        activity.steps.forEach((item, i) => {
+          item.order = i + 1;
+        });
+        this.renderDraft();
+      };
+
+      const contentRow = row.createDiv({ cls: "la-design-field" });
+      contentRow.createEl("label", { text: "步骤内容" });
+      const content = contentRow.createEl("textarea");
+      content.rows = 2;
+      content.value = step.content;
+      content.oninput = () => {
+        step.content = content.value;
+      };
+
+      const grid = row.createDiv({ cls: "la-design-grid" });
+      const durationRow = grid.createDiv({ cls: "la-design-field" });
+      durationRow.createEl("label", { text: "预计时长（分钟）" });
+      const duration = durationRow.createEl("input", { type: "number" });
+      duration.min = "0";
+      duration.value = step.duration ? String(step.duration) : "";
+      duration.oninput = () => {
+        const value = Number(duration.value);
+        if (Number.isFinite(value) && value > 0) step.duration = Math.round(value);
+        else delete step.duration;
+      };
+
+      const goalRow = grid.createDiv({ cls: "la-design-field" });
+      goalRow.createEl("label", { text: "关联目标（可选）" });
+      const goal = goalRow.createEl("input", { type: "text" });
+      goal.placeholder = "CCD.3, SDU.1";
+      goal.value = step.goalRefs.join(", ");
+      goal.oninput = () => {
+        step.goalRefs = goal.value
+          .split(/[，,、;；\n]/)
+          .map((item) => item.trim())
+          .filter(Boolean);
+      };
+
+      const resourceRow = row.createDiv({ cls: "la-design-field" });
+      resourceRow.createEl("label", { text: "资源" });
+      const resources = resourceRow.createEl("textarea");
+      resources.rows = 2;
+      resources.placeholder = "图书 | 《XXX》 | 素材/XXX.pdf";
+      resources.value = designResourceLines(step);
+      resources.oninput = () => {
+        step.resources = parseDesignResourceLines(resources.value);
+      };
+    });
+    const add = box.createEl("button", { text: "+ 添加步骤" });
+    add.onclick = () => {
+      activity.steps.push(newDesignStep(activity.steps.length));
+      this.renderDraft();
+    };
   }
 
   private renderListField(
@@ -473,6 +589,12 @@ export class ProjectDesignModal extends Modal {
       new Notice("至少保留一个行动。");
       return;
     }
+    for (const [index, activity] of this.draft.activities.entries()) {
+      if (!activity.steps.some((step) => step.content.trim())) {
+        new Notice(`行动 ${index + 1} 还没有行动步骤。`);
+        return;
+      }
+    }
     this.busy = true;
     const notice = new Notice("正在创建项目与行动草稿……", 0);
     try {
@@ -504,6 +626,7 @@ export class ProjectDesignModal extends Modal {
           mentor: "",
           participantsText: "",
           goalsText: designGoalText(activityTargets, activity.goalIds),
+          steps: activity.steps,
           series: project.meta.title,
           sequence: String(index + 1),
           groups: [],

@@ -393,13 +393,16 @@ export async function orgStudentSummaries(): Promise<{ students: OrgStudentSumma
 
 export interface OrgPublication {
   id: string;
-  type: "project" | "action" | "student";
+  type: "project" | "action" | "action_process" | "student";
   title: string;
   status: string;
   visibility: string;
   slug: string;
   access_token?: string | null;
-  snapshot?: { summary?: string; sections?: Array<{ title?: string; body?: string }> };
+  snapshot?: {
+    summary?: string;
+    sections?: Array<{ title?: string; body?: string; items?: string[]; images?: Array<{ src?: string; alt?: string }> }>;
+  };
 }
 
 export async function orgCreatePublication(payload: Record<string, unknown>): Promise<OrgPublication> {

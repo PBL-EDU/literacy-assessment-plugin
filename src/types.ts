@@ -268,6 +268,29 @@ export const IMAGE_NOTES_NOTE = "图像说明.md";
 export const EVIDENCE_JSON = "证据.json";
 export const EVIDENCE_NOTE = "证据.md";
 export const ACTIVITY_REPORT_NOTE = "行动成长报告.md";
+export const ACTION_PROCESS_REPORT_NOTE = "行动过程记录.md";
+
+export type StepResourceType = "图书" | "视频" | "学习单" | "链接" | "其他";
+
+export interface StepResource {
+  type: StepResourceType;
+  title: string;
+  path?: string;
+  url?: string;
+}
+
+export interface ActionStep {
+  /** Stable id, e.g. S01 */
+  id: string;
+  /** Display order, 1-based */
+  order: number;
+  content: string;
+  /** Planned duration in minutes */
+  duration?: number;
+  resources: StepResource[];
+  /** Optional goal references, e.g. CCD.3 */
+  goalRefs: string[];
+}
 
 export interface ActivityMeta {
   action_id: string;
@@ -279,6 +302,8 @@ export interface ActivityMeta {
   mentor: string;
   participants: string[];
   goals: string[];
+  steps?: ActionStep[];
+  steps_status?: "ready" | "needs_review";
   framework: string;
   framework_refs?: FrameworkRef[];
   targets?: TargetRef[];
@@ -371,6 +396,7 @@ export interface NewActivityInput {
   mentor: string;
   participantsText: string;
   goalsText: string;
+  steps?: ActionStep[];
   /** planned 行动可先创建，后续排期 */
   status?: string;
   series: string;
@@ -385,6 +411,10 @@ export interface NewActivityInput {
 export interface ArtifactInfo {
   /** 相对 vault 的完整路径 */
   path: string;
+  /** 相对行动目录的路径，例如 素材/a.jpg */
+  relativePath?: string;
+  stepId?: string;
+  relatedStepIds?: string[];
   /** 文件名（含扩展名） */
   name: string;
   /** 不含扩展名的名字 */
@@ -531,6 +561,7 @@ export interface OverviewAssessment {
 export interface StudentProfile {
   name: string;
   alias: string;
+  aliases: string[];
   notePath: string;
 }
 

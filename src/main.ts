@@ -10,6 +10,7 @@ import {
   createSeries,
   createStudentProfile,
   ensureDataStructure,
+  findActionProcessReportPath,
   findActivityReportPath,
   findStudentNote,
   listActivities,
@@ -23,10 +24,12 @@ import {
   readText,
   syncAllRelations,
   updateActivityStatus,
+  updateActivitySteps,
   writeText,
 } from "./vault";
 import { organizeActivity, scanActivity } from "./organize";
 import { assessActivity } from "./assess";
+import { generateActionProcessReport } from "./actionProcess";
 import {
   generateProjectOverviewReport,
   generateSeriesReport,
@@ -38,6 +41,7 @@ import { LiteracyView, LITERACY_VIEW_TYPE } from "./view";
 import { LiteracySettingTab } from "./settings";
 import {
   ConfirmUploadModal,
+  EditActivityStepsModal,
   NewActivityModal,
   NewGroupModal,
   NewSeriesModal,
@@ -61,7 +65,10 @@ import { configureOrgClient, initOrgSession, joinOrganization, leaveOrganization
 import { writeMentorProfile } from "./mentorProfile";
 import { ProjectDesignModal } from "./projectDesignModal";
 import { openStudentDirectory, syncStudentSummariesToOrg } from "./studentDirectory";
-import { openPublicReview, preparePublicReport, prepareStudentPublicReport } from "./publicReport";
+import { openPublicReview, prepareActionProcessPublicReport, preparePublicReport, prepareStudentPublicReport } from "./publicReport";
+import { ArtifactLinkModal } from "./artifactLinkModal";
+import { AudioImportModal } from "./audioImportModal";
+import { suggestArtifactLinks, writeArtifactSuggestions } from "./artifactLinks";
 import { approveReport, isApproved, readReview, requestChanges } from "./review";
 import { PendingReviewsModal, ReviewModal, type PendingReviewItem } from "./reviewModal";
 import { writeExternalReport } from "./external";
@@ -108,6 +115,17 @@ export default class LiteracyAssessmentPlugin extends Plugin {
     this.addCommand({ id: "create-group", name: "新建小组", callback: () => this.openCreateGroup() });
     this.addCommand({ id: "create-student", name: "新建同学", callback: () => this.openCreateStudent() });
     this.addCommand({ id: "create-activity", name: "新建行动", callback: () => this.openCreateActivity() });
+    this.addCommand({ id: "import-audio", name: "导入录音到行动", callback: () => this.openAudioImport() });
+    this.addCommand({
+      id: "edit-action-steps",
+      name: "编辑当前行动的步骤",
+      callback: () => void this.runOnActive((record) => this.openEditSteps(record)),
+    });
+    this.addCommand({
+      id: "link-artifacts",
+      name: "关联当前行动的素材与步骤",
+      callback: () => void this.runOnActive((record) => this.openArtifactLinks(record)),
+    });
     this.addCommand({
       id: "scan-active",
       name: "扫描当前行动的素材",
@@ -122,6 +140,16 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       id: "report-active",
       name: "生成当前行动的成长报告",
       callback: () => void this.runOnActive((record) => this.runReport(record)),
+    });
+    this.addCommand({
+      id: "action-process",
+      name: "生成当前行动的过程记录",
+      callback: () => void this.runOnActive((record) => this.runActionProcessReport(record)),
+    });
+    this.addCommand({
+      id: "submit-action-process",
+      name: "提交行动过程记录给管理员审核",
+      callback: () => void this.runOnActive((record) => this.submitActionProcess(record)),
     });
     this.addCommand({ id: "stage-report", name: "生成阶段性成长报告", callback: () => void this.runStageReport() });
     this.addCommand({ id: "series-report", name: "生成项目报告", callback: () => void this.runSeriesReport() });
@@ -160,6 +188,18 @@ export default class LiteracyAssessmentPlugin extends Plugin {
         menu.addSeparator();
         menu.addItem((item) =>
           item
+            .setTitle("素养评估：关联素材与步骤")
+            .setIcon("link")
+            .onClick(() => void this.runFolder(folder, (record) => this.openArtifactLinks(record))),
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle("素养评估：编辑行动步骤")
+            .setIcon("list-ordered")
+            .onClick(() => void this.runFolder(folder, (record) => this.openEditSteps(record))),
+        );
+        menu.addItem((item) =>
+          item
             .setTitle("素养评估：扫描素材")
             .setIcon("scan")
             .onClick(() => void this.runFolder(folder, (record) => this.runScan(record))),
@@ -172,7 +212,19 @@ export default class LiteracyAssessmentPlugin extends Plugin {
         );
         menu.addItem((item) =>
           item
-            .setTitle("素养评估：生成行动报告")
+            .setTitle("素养评估：提交行动过程记录审核")
+            .setIcon("send")
+            .onClick(() => void this.runFolder(folder, (record) => this.submitActionProcess(record))),
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle("素养评估：生成行动过程记录")
+            .setIcon("file-text")
+            .onClick(() => void this.runFolder(folder, (record) => this.runActionProcessReport(record))),
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle("素养评估：生成行动成长报告")
             .setIcon("file-text")
             .onClick(() => void this.runFolder(folder, (record) => this.runReport(record))),
         );
@@ -236,6 +288,36 @@ export default class LiteracyAssessmentPlugin extends Plugin {
 
   async openActivity(record: ActivityRecord): Promise<void> {
     await openFile(this.app, record.notePath);
+  }
+
+  openAudioImport(): void {
+    new AudioImportModal(this.app, this.settings, () => this.refreshViews()).open();
+  }
+
+  async openArtifactLinks(record: ActivityRecord): Promise<void> {
+    const modal = new ArtifactLinkModal(this.app, this.settings, record, () => {
+      this.refreshViews();
+    });
+    modal.open();
+  }
+
+  async openEditSteps(record: ActivityRecord): Promise<void> {
+    const modal = new EditActivityStepsModal(
+      this.app,
+      record.meta.title,
+      record.meta.steps ?? [],
+      async (steps) => {
+        try {
+          await updateActivitySteps(this.app, record.folder, steps);
+          await syncAllRelations(this.app, this.settings);
+          new Notice("行动步骤已保存。");
+          this.refreshViews();
+        } catch (error) {
+          new Notice(`保存行动步骤失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+        }
+      },
+    );
+    modal.open();
   }
 
   async openPath(path: string): Promise<void> {
@@ -401,10 +483,10 @@ export default class LiteracyAssessmentPlugin extends Plugin {
   }
 
   openCreateStudent(): void {
-    new NewStudentModal(this.app, (name) => {
+    new NewStudentModal(this.app, (name, aliases) => {
       void (async () => {
         try {
-          const folder = await createStudentProfile(this.app, this.settings, name);
+          const folder = await createStudentProfile(this.app, this.settings, name, aliases);
           await ensureLiteracyProfile(this.app, this.settings, name);
           const notePath = await findStudentNote(this.app, folder);
           new Notice(`已创建同学：${name}`);
@@ -542,6 +624,42 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       );
     });
     this.refreshViews();
+
+    if ((record.meta.steps ?? []).length) {
+      try {
+        const artifacts = await listArtifacts(this.app, record.folder);
+        if (artifacts.length) {
+          const suggestions = await suggestArtifactLinks(this.settings, record, artifacts);
+          await writeArtifactSuggestions(this.app, record.folder, suggestions);
+          if (suggestions.length) {
+            new Notice(`AI 已给出 ${suggestions.length} 条素材与步骤关联建议，请在行动卡片点「素材 ↔ 步骤」确认。`, 7000);
+          }
+        }
+      } catch {
+        // 关联建议是增强项；失败不阻塞整理。
+      }
+    }
+  }
+
+  async runActionProcessReport(record: ActivityRecord): Promise<void> {
+    const ok = await this.confirm(
+      "将根据行动步骤、素材关联、转写/图像说明和观察复盘，生成面向家长的行动过程记录。\n\n这是过程性记录，不做素养评估，不出现 level、评分或评估结论。",
+    );
+    if (!ok) return;
+    let reportPath = "";
+    await this.withProgress("生成行动过程记录", async (progress) => {
+      progress.status("整理步骤、素材和导师复盘……");
+      const result = await generateActionProcessReport(this.app, this.settings, record);
+      reportPath = result.reportPath;
+    });
+    await syncAllRelations(this.app, this.settings);
+    this.refreshViews();
+    if (reportPath && this.settings.autoOpenReport) await openFile(this.app, reportPath);
+    new Notice("行动过程记录已生成。");
+  }
+
+  async submitActionProcess(record: ActivityRecord): Promise<void> {
+    await prepareActionProcessPublicReport(this.app, this.settings, record);
   }
 
   async runReport(record: ActivityRecord): Promise<void> {
@@ -1032,13 +1150,10 @@ export default class LiteracyAssessmentPlugin extends Plugin {
   }
 
   async archiveActivity(record: ActivityRecord): Promise<void> {
-    const reportPath = await findActivityReportPath(this.app, record);
-    if (reportPath) {
-      const review = await readReview(this.app, reportPath);
-      if (review && !isApproved(review)) {
-        new Notice("报告还没有通过审核，暂不能归档。请先点「审核报告」。", 8000);
-        return;
-      }
+    const reportPath = await findActionProcessReportPath(this.app, record);
+    if (!reportPath) {
+      new Notice("还没有生成行动过程记录，不能归档。", 8000);
+      return;
     }
     const ok = await this.confirm(
       `归档「${record.meta.title}」后，它会从右侧列表消失；行动文件和报告仍保留在目录里。`,

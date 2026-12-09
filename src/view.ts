@@ -5,8 +5,7 @@ import { ItemView, WorkspaceLeaf } from "obsidian";
 import type { ActivityRecord, ArtifactKind } from "./types";
 import { SUBFOLDERS } from "./types";
 import { kindLabel } from "./core";
-import { findActivityReportPath, listArtifacts, pathExists } from "./vault";
-import { isApproved, readReview } from "./review";
+import { findActionProcessReportPath, listArtifacts, pathExists } from "./vault";
 import type LiteracyAssessmentPlugin from "./main";
 
 export const LITERACY_VIEW_TYPE = "literacy-assessment-view";
@@ -112,6 +111,8 @@ export class LiteracyView extends ItemView {
     sync.onclick = () => void this.plugin.runGetnoteSync();
     const catalog = manageGroup.createEl("button", { cls: "la-btn", text: "查看导入" });
     catalog.onclick = () => void this.plugin.openGetnoteCatalog();
+    const importAudio = manageGroup.createEl("button", { cls: "la-btn", text: "导入录音" });
+    importAudio.onclick = () => this.plugin.openAudioImport();
     const reviewQueue = manageGroup.createEl("button", { cls: "la-btn", text: "待我审核" });
     reviewQueue.onclick = () => void this.plugin.openPendingReviews();
     const profiles = manageGroup.createEl("button", { cls: "la-btn", text: "素养档案" });
@@ -174,25 +175,14 @@ export class LiteracyView extends ItemView {
     });
 
     const artifacts = await listArtifacts(this.app, activity.folder);
-    const reportPath = (await findActivityReportPath(this.app, activity)) ?? "";
+    const reportPath = (await findActionProcessReportPath(this.app, activity)) ?? "";
     const manifestPath = `${activity.folder}/素材清单.md`;
     const pdfMarkerPath = `${activity.folder}/${SUBFOLDERS.reports}/.pdf-exported`;
-    const externalReportPath = reportPath ? reportPath.replace(/\.md$/i, "_对外.md") : "";
-    const [hasReport, hasManifest, pdfExported, hasExternalReport, review] = await Promise.all([
+    const [hasProcess, hasManifest, pdfExported] = await Promise.all([
       Promise.resolve(Boolean(reportPath)),
       pathExists(this.app, manifestPath),
       pathExists(this.app, pdfMarkerPath),
-      externalReportPath ? pathExists(this.app, externalReportPath) : Promise.resolve(false),
-      reportPath ? readReview(this.app, reportPath) : Promise.resolve(null),
     ]);
-    const pendingReview = review?.status === "pending_review";
-    const changesRequested = review?.status === "changes_requested";
-    const approved = !review || isApproved(review);
-    const reviewLabel = pendingReview || changesRequested
-      ? "4 审核报告"
-      : !review
-        ? (hasReport ? "4 重新生成报告" : "4 生成报告")
-        : "4 审核记录";
 
     const countByKind = new Map<ArtifactKind, number>();
     for (const artifact of artifacts) {
@@ -209,37 +199,19 @@ export class LiteracyView extends ItemView {
     chips.createSpan({ cls: "la-chip", text: `素材 ${artifacts.length}` });
     if (kindText) chips.createSpan({ cls: "la-chip", text: kindText });
     chips.createSpan({ cls: "la-chip", text: `同学 ${activity.meta.participants.length}` });
-    chips.createSpan({ cls: "la-chip", text: `目标 ${activity.meta.goals.length}` });
+    chips.createSpan({ cls: "la-chip", text: `步骤 ${(activity.meta.steps ?? []).length}` });
     chips.createSpan({
-      cls: hasReport ? "la-chip ok" : "la-chip warn",
-      text: hasReport ? "报告 ✓" : "未生成报告",
+      cls: hasProcess ? "la-chip ok" : "la-chip warn",
+      text: hasProcess ? "行动记录 ✓" : "未生成行动记录",
     });
-    if (review) {
-      chips.createSpan({
-        cls: review.status === "approved" ? "la-chip ok" : review.status === "pending_review" ? "la-chip warn" : "la-chip",
-        text:
-          review.status === "approved"
-            ? "已批准"
-            : review.status === "pending_review"
-              ? "待审核"
-              : review.status === "changes_requested"
-                ? "需修改"
-                : "旧报告",
-      });
-    }
     if (pdfExported) chips.createSpan({ cls: "la-chip ok", text: "PDF ✓" });
-    if (hasExternalReport) {
-      const externalChip = chips.createSpan({ cls: "la-chip ok la-chip-link", text: "对外版 ✓" });
-      externalChip.onclick = () => void this.plugin.openPath(externalReportPath);
-    }
 
     const hasMedia = artifacts.some((artifact) =>
       artifact.kind === "audio" || artifact.kind === "video" || artifact.kind === "image" || artifact.kind === "document",
     );
-    const organized = ORGANIZED_STATUSES.has(activity.meta.status) || hasReport;
+    const organized = ORGANIZED_STATUSES.has(activity.meta.status) || hasProcess;
     const canOrganize = hasManifest && hasMedia;
-    const canReport = hasManifest && (!hasMedia || organized);
-    const canArchive = hasReport && pdfExported && approved;
+    const canReport = (activity.meta.steps ?? []).length > 0 && hasManifest && (!hasMedia || organized);
 
     const actions = card.createDiv({ cls: "la-row-actions" });
     this.addStepButton(actions, "1 查看", true, "打开行动笔记", () => void this.plugin.openActivity(activity));
@@ -253,23 +225,25 @@ export class LiteracyView extends ItemView {
     );
     this.addStepButton(
       actions,
-      reviewLabel,
-      hasReport || canReport,
-      hasReport
-        ? "打开审核面板；未批准前 PDF 不可导出"
-        : hasMedia
-          ? "先完成第 3 步：AI 整理"
-          : "先完成第 2 步：扫描",
+      hasProcess ? "4 查看记录" : "4 生成记录",
+      hasProcess || canReport,
+      hasProcess
+        ? "打开行动过程记录"
+        : !((activity.meta.steps ?? []).length)
+          ? "先编辑行动步骤"
+          : hasMedia && !organized
+            ? "先完成第 3 步：AI 整理"
+            : "生成面向家长的行动过程记录",
       () => {
-        if (hasReport && review) void this.plugin.openReview(activity);
-        else void this.plugin.runReport(activity);
+        if (hasProcess) void this.plugin.openPath(reportPath);
+        else void this.plugin.runActionProcessReport(activity);
       },
     );
     this.addStepButton(
       actions,
       "5 PDF",
-      hasReport && approved,
-      !hasReport ? "先完成第 4 步：生成报告" : !approved ? "先通过本地导师审核" : "导出报告 PDF",
+      hasProcess,
+      hasProcess ? "导出行动过程记录 PDF" : "先完成第 4 步：生成行动记录",
       () => {
         if (reportPath) void this.plugin.exportPdf(reportPath);
       },
@@ -277,10 +251,34 @@ export class LiteracyView extends ItemView {
     this.addStepButton(
       actions,
       "6 归档",
-      canArchive,
-      canArchive ? "归档后从列表中隐藏" : !approved ? "先通过本地导师审核" : "先导出 PDF",
+      hasProcess && pdfExported,
+      hasProcess && pdfExported ? "归档后从列表中隐藏" : !hasProcess ? "先完成第 4 步：生成行动记录" : "先导出 PDF",
       () => void this.plugin.archiveActivity(activity),
     );
+
+    if ((activity.meta.steps ?? []).length) {
+      const linkRow = card.createDiv({ cls: "la-row-assoc" });
+      const linked = artifacts.filter((artifact) => artifact.stepId).length;
+      const linkButton = linkRow.createEl("button", {
+        cls: "la-btn la-btn-small",
+        text: `素材 ↔ 步骤（${linked}/${artifacts.length}）`,
+      });
+      linkButton.disabled = !artifacts.length;
+      linkButton.title = artifacts.length
+        ? "把照片、学习单、录音关联到行动步骤"
+        : "先把素材放进 素材/ 并扫描";
+      if (artifacts.length) linkButton.onclick = () => void this.plugin.openArtifactLinks(activity);
+    }
+
+    if (hasProcess) {
+      const publicRow = card.createDiv({ cls: "la-row-assoc" });
+      const publicButton = publicRow.createEl("button", {
+        cls: "la-btn la-btn-small",
+        text: "提交公开审核",
+      });
+      publicButton.title = "提交组织管理员审核；通过后出现在团队主页";
+      publicButton.onclick = () => void this.plugin.submitActionProcess(activity);
+    }
   }
 
   private addStepButton(

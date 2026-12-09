@@ -524,7 +524,7 @@ body .tree-item-self[data-path*="_组织"] { display: none; }
 
 
 /* AI project design modal */
-.la-design-modal .modal-content { max-height: 86vh; }
+.la-design-modal .modal-content { max-height: 86vh; overflow-y: auto; padding-bottom: 24px; }
 .la-design-intro { color: var(--text-muted); line-height: 1.6; }
 .la-design-brief, .la-design-draft { display: flex; flex-direction: column; gap: 12px; }
 .la-design-field { display: flex; flex-direction: column; gap: 4px; }
@@ -548,3 +548,118 @@ body .tree-item-self[data-path*="_组织"] { display: none; }
 .la-design-label { width: 100%; color: var(--text-muted); font-size: 12px; }
 .la-design-chat { display: flex; flex-direction: column; gap: 6px; }
 .la-design-chat textarea { width: 100%; }
+
+.la-design-learners { display: flex; flex-direction: column; gap: 4px; }
+.la-design-student-level { width: 100%; margin-left: 24px; color: var(--text-muted); font-size: 12px; }
+
+/* 行动步骤编辑器 */
+.la-btn-small {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.la-step-list {
+  max-height: 460px;
+  overflow: auto;
+  margin: 8px 0 14px;
+}
+
+.la-step-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--background-secondary);
+}
+
+.la-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.la-step-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.la-step-card .setting-item {
+  padding: 5px 0;
+  border-top: none;
+}
+
+/* AI 项目设计中的行动步骤 */
+.la-design-steps {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.la-design-step {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 5px;
+  background: var(--background-primary);
+}
+
+.la-design-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 素材与步骤关联 */
+.la-row-assoc {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.la-link-actions {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.la-link-list {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.la-link-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--background-secondary);
+}
+
+.la-link-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.la-link-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.la-link-kind,
+.la-link-suggestion {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.la-link-suggestion {
+  margin: 4px 0 0;
+}

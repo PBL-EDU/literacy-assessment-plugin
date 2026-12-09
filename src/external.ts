@@ -19,12 +19,17 @@ export async function getAliasMap(
 ): Promise<Map<string, string>> {
   const profiles = await listStudentProfiles(app, settings);
   const aliasByName = new Map(profiles.map((profile) => [profile.name, profile.alias.trim()]));
+  const aliasesByStudent = new Map(profiles.map((profile) => [profile.name, profile.aliases ?? []]));
   const sorted = [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
   const map = new Map<string, string>();
   let index = 0;
   for (const name of sorted) {
     const alias = aliasByName.get(name) || `同学${String.fromCharCode(65 + (index % 26))}${index >= 26 ? index + 1 : ""}`;
     map.set(name, alias);
+    for (const alternate of aliasesByStudent.get(name) ?? []) {
+      const clean = alternate.trim();
+      if (clean && !map.has(clean)) map.set(clean, alias);
+    }
     index++;
   }
   return map;

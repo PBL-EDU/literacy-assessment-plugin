@@ -1,7 +1,8 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting } from "obsidian";
 import type { AssessmentSettings } from "./types";
 import { splitFrontmatter } from "./core";
-import { listActivities, readText } from "./vault";
+import { findActionProcessReportPath, listActivities, readText } from "./vault";
+import { imageToDataUrl } from "./publicMedia";
 import { isApproved, readReview } from "./review";
 import { readProfile } from "./profile";
 import { listStudents } from "./stage";
@@ -13,7 +14,7 @@ interface PublicDraft {
   summary: string;
   visibility: "public" | "unlisted";
   consent: boolean;
-  type: "project" | "action" | "student";
+  type: "project" | "action" | "action_process" | "student";
   sourceId: string;
   sourceVersion: string;
   snapshot: Record<string, unknown>;
@@ -123,7 +124,7 @@ export class PublicReportModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.createEl("h2", { text: "生成公开报告" });
+    contentEl.createEl("h2", { text: "提交公开审核" });
     contentEl.createEl("p", {
       cls: "setting-item-description",
       text: "公开页是审核后的快照。请确认已取得监护人公开授权，且不包含可识别人脸、原始录音和完整内部报告。",
@@ -155,7 +156,7 @@ export class PublicReportModal extends Modal {
       .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
       .addButton((button) =>
         button
-          .setButtonText("提交一线团队审核")
+          .setButtonText("提交组织管理员审核")
           .setCta()
           .onClick(async () => {
             if (!this.title) {
@@ -215,7 +216,120 @@ export async function preparePublicReport(app: App, settings: AssessmentSettings
       sourceVersion: value.sourceVersion,
       snapshot: await redactPublicSnapshot(app, settings, value.snapshot),
     });
-    new Notice(`已提交一线团队审核：${publication.title}`, 8000);
+    new Notice(`已提交组织管理员审核：${publication.title}`, 8000);
+  }).open();
+}
+
+function parseActionProcessSections(markdown: string): Array<{ title: string; body: string; items: string[]; images: string[] }> {
+  const matches = [...markdown.matchAll(/^##\s+(第\s*\d+\s*步[：:]\s*.+)$/gm)];
+  const sections: Array<{ title: string; body: string; items: string[]; images: string[] }> = [];
+  for (let i = 0; i < matches.length; i += 1) {
+    const title = (matches[i][1] ?? "").trim();
+    const start = (matches[i].index ?? 0) + matches[i][0].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index ?? markdown.length : markdown.length;
+    let body = markdown.slice(start, end).trim();
+    const images = [...body.matchAll(/!\[\[([^\]]+)\]\]/g)]
+      .map((match) => (match[1] ?? "").split("|")[0]?.trim() ?? "")
+      .filter(Boolean);
+    body = body.replace(/!\[\[[^\]]+\]\]/g, "").trim();
+    let items: string[] = [];
+    const momentIndex = body.indexOf("### 孩子的声音和行动");
+    if (momentIndex >= 0) {
+      const after = body.slice(momentIndex + "### 孩子的声音和行动".length);
+      const nextHeading = after.search(/\n##\s+/);
+      const block = nextHeading >= 0 ? after.slice(0, nextHeading) : after;
+      items = block.split(/\r?\n/).map((line) => line.replace(/^-\s*/, "").trim()).filter(Boolean);
+      body = body.slice(0, momentIndex).trim();
+    }
+    sections.push({ title, body, items, images });
+  }
+  return sections;
+}
+
+export async function prepareActionProcessPublicReport(
+  app: App,
+  settings: AssessmentSettings,
+  record: import("./types").ActivityRecord,
+): Promise<void> {
+  if (!settings.orgRefreshToken) {
+    new Notice("请先加入组织并登录，才能提交管理员审核。", 8000);
+    return;
+  }
+  const reportPath = await findActionProcessReportPath(app, record);
+  if (!reportPath) {
+    new Notice("请先生成行动过程记录，再提交审核。", 8000);
+    return;
+  }
+  const markdown = await readText(app, reportPath);
+  const titleMatch = /^#\s+(.+)$/m.exec(markdown);
+  const title = (titleMatch?.[1] ?? record.meta.title).trim();
+  const summary = firstParagraph(markdown);
+  const sections = parseActionProcessSections(markdown);
+  const mentorIndex = markdown.search(/^##\s+导师反馈/m);
+  const mentorBody = mentorIndex >= 0
+    ? markdown.slice(mentorIndex).replace(/^##\s+导师反馈/, "").split(/\r?\n---\r?\n/)[0].trim().slice(0, 3000)
+    : "";
+  const publicSections: Array<{ title: string; body: string; items: string[]; images: Array<{ src: string; alt: string }> }> = [];
+  let imageCount = 0;
+  for (const section of sections) {
+    const encoded: Array<{ src: string; alt: string }> = [];
+    for (const path of section.images) {
+      if (imageCount >= 8) break;
+      const src = await imageToDataUrl(app, path);
+      if (!src) continue;
+      encoded.push({ src, alt: path.split("/").pop() ?? "行动照片" });
+      imageCount += 1;
+    }
+    publicSections.push({
+      title: section.title,
+      body: section.body,
+      items: section.items,
+      images: encoded,
+    });
+  }
+  const snapshot = {
+    organization: settings.orgName,
+    projectName: record.meta.series,
+    teamName: settings.orgTeamName,
+    activityDate: record.meta.date,
+    summary,
+    mentorFeedback: mentorBody,
+    sections: [
+      { title: "这次行动", body: summary },
+      ...publicSections,
+      ...(mentorBody ? [{ title: "导师反馈", body: mentorBody }] : []),
+    ],
+  };
+  const draft: PublicDraft = {
+    title,
+    summary,
+    visibility: "public",
+    consent: false,
+    type: "action_process",
+    sourceId: reportPath,
+    sourceVersion: String(Date.now()),
+    snapshot: await redactPublicSnapshot(app, settings, snapshot as Record<string, unknown>),
+  };
+  new PublicReportModal(app, draft, async (value) => {
+    const publication = await orgCreatePublication({
+      type: "action_process",
+      title: value.title,
+      summary: value.summary,
+      visibility: "public",
+      consentStatus: "confirmed",
+      consent: {
+        scope: "行动过程记录公开",
+        method: "导师确认",
+        obtainedBy: settings.orgMemberName,
+        obtainedAt: new Date().toISOString(),
+      },
+      sourceId: value.sourceId,
+      sourceVersion: value.sourceVersion,
+      projectName: record.meta.series,
+      activityDate: record.meta.date,
+      snapshot: value.snapshot,
+    });
+    new Notice(`已提交组织管理员审核：${publication.title}`, 8000);
   }).open();
 }
 
@@ -295,7 +409,7 @@ export async function prepareStudentPublicReport(app: App, settings: AssessmentS
           sourceVersion: value.sourceVersion,
           snapshot: await redactPublicSnapshot(app, settings, value.snapshot),
         });
-        new Notice(`已提交一线团队审核：${publication.title}`, 8000);
+        new Notice(`已提交组织管理员审核：${publication.title}`, 8000);
       }).open();
     })();
   }).open();

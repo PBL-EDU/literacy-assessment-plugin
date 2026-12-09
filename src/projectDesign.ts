@@ -1,4 +1,5 @@
 import type {
+  ActionStep,
   AssessmentSettings,
   FrameworkDefinition,
   FrameworkRef,
@@ -65,6 +66,7 @@ export interface DesignActivity {
   date: string;
   duration: string;
   goalIds: string[];
+  steps: ActionStep[];
   flow: string[];
   teacherMoves: string[];
   studentTasks: string[];
@@ -264,6 +266,57 @@ function normalizeStudentSuggestions(
   return { suggestions, warnings };
 }
 
+function normalizeDesignStepResources(raw: unknown): ActionStep["resources"] {
+  const types = new Set(["图书", "视频", "学习单", "链接", "其他"]);
+  const out: ActionStep["resources"] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const record = asRecord(item);
+    const title = asString(record.title);
+    if (!title) continue;
+    const typeRaw = asString(record.type, "其他");
+    const type = types.has(typeRaw) ? (typeRaw as ActionStep["resources"][number]["type"]) : "其他";
+    const path = asString(record.path);
+    const url = asString(record.url);
+    out.push({ type, title, ...(path ? { path } : {}), ...(url ? { url } : {}) });
+  }
+  return out;
+}
+
+function normalizeDesignSteps(
+  raw: unknown,
+  activityTitle: string,
+  allowedGoalIds: Set<string>,
+  fallbackFlow: string[],
+): ActionStep[] {
+  const out: ActionStep[] = [];
+  for (const [index, item] of (Array.isArray(raw) ? raw : []).entries()) {
+    const record = asRecord(item);
+    const content = asString(record.content ?? record.title ?? record.text);
+    if (!content) continue;
+    const durationRaw = Number(record.duration);
+    const goalRefs = asStringArray(record.goalRefs ?? record.goals).filter((id) => allowedGoalIds.has(id));
+    out.push({
+      id: asString(record.id) || `S${String(index + 1).padStart(2, "0")}`,
+      order: index + 1,
+      content,
+      ...(Number.isFinite(durationRaw) && durationRaw > 0 ? { duration: Math.round(durationRaw) } : {}),
+      resources: normalizeDesignStepResources(record.resources),
+      goalRefs,
+    });
+  }
+  if (out.length) return out;
+
+  // 兼容 AI 只给 flow 的情况：至少把流程变成步骤，避免行动没有步骤。
+  const flow = fallbackFlow.length ? fallbackFlow : [`完成「${activityTitle}」`];
+  return flow.map((content, index) => ({
+    id: `S${String(index + 1).padStart(2, "0")}`,
+    order: index + 1,
+    content,
+    resources: [],
+    goalRefs: [],
+  }));
+}
+
 function normalizeActivities(raw: unknown, targets: DesignTarget[]): DesignActivity[] {
   const allowedGoalIds = new Set(targets.map((target) => target.goalId));
   const activities: DesignActivity[] = [];
@@ -274,12 +327,29 @@ function normalizeActivities(raw: unknown, targets: DesignTarget[]): DesignActiv
     const typeRaw = asString(record.type);
     const type = typeRaw === "行动" || typeRaw === "其他" ? typeRaw : "课堂";
     const goalIds = asStringArray(record.goalIds ?? record.goals).filter((id) => allowedGoalIds.has(id));
+    const effectiveGoalIds = (goalIds.length ? goalIds : targets[0] ? [targets[0].goalId] : []).slice(0, 2);
+    const steps = normalizeDesignSteps(
+      record.steps ?? record.actionSteps,
+      title,
+      new Set(targets.map((target) => target.goalId)),
+      asStringArray(record.flow),
+    );
+    if (!steps.length) {
+      steps.push({
+        id: "S01",
+        order: 1,
+        content: `完成「${title}」`,
+        resources: asStringArray(record.materials).map((material) => ({ type: "其他", title: material })),
+        goalRefs: effectiveGoalIds,
+      });
+    }
     activities.push({
       title,
       type,
       date: asString(record.date),
       duration: asString(record.duration),
-      goalIds: (goalIds.length ? goalIds : targets[0] ? [targets[0].goalId] : []).slice(0, 2),
+      goalIds: effectiveGoalIds,
+      steps,
       flow: asStringArray(record.flow),
       teacherMoves: asStringArray(record.teacherMoves),
       studentTasks: asStringArray(record.studentTasks),
@@ -336,6 +406,13 @@ function normalizeDraft(
             date: "",
             duration: "",
             goalIds: targetResult.targets[0] ? [targetResult.targets[0].goalId] : [],
+            steps: [{
+              id: "S01",
+              order: 1,
+              content: "完成第一次行动",
+              resources: [],
+              goalRefs: targetResult.targets[0] ? [targetResult.targets[0].goalId] : [],
+            }],
             flow: [],
             teacherMoves: [],
             studentTasks: [],
@@ -392,6 +469,8 @@ const SYSTEM_PROMPT = `你是「白日梦行动」的项目设计助手，服务
 4. 项目目标 2–4 个主目标，1–2 个补充目标；
 5. 设计 3–6 个连续行动；每个行动聚焦 1–2 个项目目标；
 6. 每个行动要有流程、教师引导、学生任务、材料、观察点、证据计划；
+   每个行动必须有 2–6 个行动步骤（steps）；步骤包含 content、duration、resources，可选 goalRefs；不能只给 flow 不给 steps；
+   资源 type 只能是：图书、视频、学习单、链接、其他。
 7. 观察点必须具体可执行，不写“观察合作能力”这类空话；
 8. 不评价学生，不写学生姓名、负面标签或诊断；
 9. 行动要符合给定年龄、时间、材料、安全与现实限制；
@@ -429,6 +508,9 @@ JSON 结构：
       "date": "",
       "duration": "",
       "goalIds": [],
+      "steps": [
+        {"content": "", "duration": 15, "resources": [{"type": "图书", "title": "", "path": ""}], "goalRefs": []}
+      ],
       "flow": [],
       "teacherMoves": [],
       "studentTasks": [],
@@ -463,6 +545,7 @@ function userPrompt(
     instruction ? "\n【导师修改要求】\n" + instruction : "",
     "",
     "请生成完整项目草案。目标必须来自上面的框架 ID；每个行动选择 1–2 个项目目标。",
+    "每个行动必须有 2–6 个行动步骤，步骤按真实活动顺序排列，含预计时长和资源。",
     "请按学生当前 level 给出 project.targets 的 expectedLevel 和 studentTargets。",
   ].join("\n");
 }
@@ -479,7 +562,7 @@ export async function generateProjectDesign(
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: userPrompt(brief, frameworks, learners) },
     ],
-    { temperature: 0.35, maxTokens: 6000 },
+    { temperature: 0.35, maxTokens: 8000 },
   );
   return normalizeDraft(raw, frameworks, brief, learners);
 }
@@ -498,7 +581,7 @@ export async function refineProjectDesign(
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: userPrompt(brief, frameworks, learners, current, instruction) },
     ],
-    { temperature: 0.3, maxTokens: 6000 },
+    { temperature: 0.3, maxTokens: 8000 },
   );
   const next = normalizeDraft(raw, frameworks, brief, learners);
   next.warnings = [...current.warnings, ...next.warnings];

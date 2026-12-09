@@ -1,6 +1,6 @@
 {
   "name": "literacy-assessment",
-  "version": "1.5.3",
+  "version": "2.0.0",
   "description": "Local-first literacy assessment workbench for educators: DeepSeek official OCR, vision and short ASR, evidence-based growth reports.",
   "main": "main.js",
   "scripts": {
