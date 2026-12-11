@@ -240,16 +240,16 @@ export const DEFAULT_SETTINGS: AssessmentSettings = {
 };
 
 export const FOLDERS = {
-  framework: "00_框架",
-  series: "01_项目",
-  groups: "02_小组",
-  students: "03_学员",
-  templates: "04_模板",
-  imports: "05_导入",
-  reports: "06_报告",
+  framework: "00_素养框架",
+  series: "01_项目课程",
+  groups: "02_学习小组",
+  students: "03_学员信息",
+  templates: "04_报告模板",
+  imports: "05_信息导入",
+  reports: "06_学期报告",
 } as const;
 
-export const ACTIONS_SUBFOLDER = "行动";
+export const ACTIONS_SUBFOLDER = "行动课时";
 
 export const SUBFOLDERS = {
   materials: "素材",
@@ -269,6 +269,7 @@ export const EVIDENCE_JSON = "证据.json";
 export const EVIDENCE_NOTE = "证据.md";
 export const ACTIVITY_REPORT_NOTE = "行动成长报告.md";
 export const ACTION_PROCESS_REPORT_NOTE = "行动过程记录.md";
+export const INFO_OVERVIEW_NOTE = "信息总览.md";
 
 export type StepResourceType = "图书" | "视频" | "学习单" | "链接" | "其他";
 

@@ -32,6 +32,7 @@ export interface ActivityFormOptions {
   settings: AssessmentSettings;
   defaultFrameworkRefs: FrameworkRef[];
   defaultTargets?: TargetRef[];
+  defaultMentor?: string;
 }
 
 interface TargetTreeNode {
@@ -411,7 +412,7 @@ export class NewActivityModal extends Modal {
       date: todayISO(),
       startTime: "",
       endTime: "",
-      mentor: "",
+      mentor: options.defaultMentor?.trim() ?? "",
       participantsText: "",
       goalsText: "",
       series: "暂不归属",
@@ -477,7 +478,7 @@ export class NewActivityModal extends Modal {
       });
 
     new Setting(contentEl).setName("导师").addText((text) =>
-      text.setPlaceholder("你的名字").onChange((value) => {
+      text.setPlaceholder("你的名字").setValue(this.input.mentor).onChange((value) => {
         this.input.mentor = value;
       }),
     );
@@ -946,8 +947,10 @@ export class NewSeriesModal extends Modal {
     app: App,
     private readonly frameworks: FrameworkDefinition[],
     private readonly onSubmit: (input: NewSeriesInput) => void,
+    defaultMentor = "",
   ) {
     super(app);
+    this.input.mentor = defaultMentor.trim();
     const firstValid = frameworks.find((framework) => !framework.errors.length);
     this.primaryFrameworkId = firstValid?.id ?? frameworks[0]?.id ?? "";
   }
@@ -958,7 +961,7 @@ export class NewSeriesModal extends Modal {
 
     new Setting(contentEl)
       .setName("项目名称")
-      .setDesc("一个项目/课程的共同名称；行动会放在它的 行动/ 子文件夹")
+      .setDesc("一个项目/课程的共同名称；行动会放在它的 行动课时/ 子文件夹")
       .addText((text) =>
         text.setPlaceholder("例如：2026 秋职业探索课 / 社区小店调研项目").onChange((value) => {
           this.input.title = value;
@@ -977,7 +980,7 @@ export class NewSeriesModal extends Modal {
     );
 
     new Setting(contentEl).setName("导师").addText((text) =>
-      text.setPlaceholder("负责人").onChange((value) => {
+      text.setPlaceholder("负责人").setValue(this.input.mentor).onChange((value) => {
         this.input.mentor = value;
       }),
     );
@@ -986,7 +989,7 @@ export class NewSeriesModal extends Modal {
     if (!this.frameworks.length) {
       contentEl.createEl("p", {
         cls: "setting-item-description",
-        text: "还没有找到素养框架。请先在 00_框架/ 放一份框架文件，或到设置页刷新框架库。",
+        text: "还没有找到素养框架。请先在 00_素养框架/ 放一份框架文件，或到设置页刷新框架库。",
       });
     } else {
       new Setting(contentEl)
@@ -1103,8 +1106,10 @@ export class NewGroupModal extends Modal {
     private readonly seriesOptions: string[],
     private readonly students: string[],
     private readonly onSubmit: (input: NewGroupInput) => void,
+    defaultMentor = "",
   ) {
     super(app);
+    this.mentor = defaultMentor.trim();
   }
 
   onOpen(): void {
@@ -1121,7 +1126,7 @@ export class NewGroupModal extends Modal {
       );
 
     new Setting(contentEl).setName("导师").addText((text) =>
-      text.setPlaceholder("负责导师").onChange((value) => {
+      text.setPlaceholder("负责导师").setValue(this.mentor).onChange((value) => {
         this.mentor = value;
       }),
     );

@@ -1,7 +1,7 @@
 /**
  * Obsidian 数据层：目录、行动笔记、学员档案、素材枚举。
  */
-import { App, TFile, normalizePath, parseYaml } from "obsidian";
+import { App, TFile, TFolder, normalizePath, parseYaml } from "obsidian";
 import type {
   ActionStep,
   ActivityMeta,
@@ -18,7 +18,7 @@ import type {
   SeriesRecord,
   StudentProfile,
 } from "./types";
-import { ACTION_PROCESS_REPORT_NOTE, ACTIVITY_NOTE, FOLDERS, GROUP_NOTE, SERIES_NOTE, STUDENT_NOTE, SUBFOLDERS } from "./types";
+import { ACTION_PROCESS_REPORT_NOTE, ACTIONS_SUBFOLDER, ACTIVITY_NOTE, FOLDERS, GROUP_NOTE, INFO_OVERVIEW_NOTE, SERIES_NOTE, STUDENT_NOTE, SUBFOLDERS } from "./types";
 import { studentTargetsYamlLines, targetYamlLines } from "./targets";
 import { applyArtifactLinks, relativeArtifactPath } from "./artifactLinksCore";
 import { readArtifactLinkStore } from "./artifactLinks";
@@ -253,8 +253,58 @@ export async function openFile(app: App, path: string): Promise<void> {
   }
 }
 
+async function moveOrMergeFolder(app: App, oldPath: string, newPath: string): Promise<void> {
+  const source = app.vault.getAbstractFileByPath(normalizePath(oldPath));
+  if (!(source instanceof TFolder)) return;
+  const target = app.vault.getAbstractFileByPath(normalizePath(newPath));
+  if (!(target instanceof TFolder)) {
+    await app.fileManager.renameFile(source, normalizePath(newPath));
+    return;
+  }
+  for (const child of [...source.children]) {
+    const childTarget = normalizePath(`${newPath}/${child.name}`);
+    const existing = app.vault.getAbstractFileByPath(childTarget);
+    if (!existing) {
+      await app.fileManager.renameFile(child, childTarget);
+    } else if (child instanceof TFolder && existing instanceof TFolder) {
+      await moveOrMergeFolder(app, child.path, childTarget);
+    }
+  }
+}
+
+/** Rename the 1.x root/action folders to the 2.x names, preserving links where Obsidian can update them. */
+export async function migrateLegacyFolderNames(app: App, settings: AssessmentSettings): Promise<void> {
+  const root = normalizePath(settings.dataRoot);
+  const rootPairs: Array<[string, string]> = [
+    ["00_框架", FOLDERS.framework],
+    ["01_项目", FOLDERS.series],
+    ["01_系列", FOLDERS.series],
+    ["02_小组", FOLDERS.groups],
+    ["03_学员", FOLDERS.students],
+    ["04_模板", FOLDERS.templates],
+    ["05_导入", FOLDERS.imports],
+    ["06_报告", FOLDERS.reports],
+  ];
+  for (const [oldName, newName] of rootPairs) {
+    if (oldName === newName) continue;
+    await moveOrMergeFolder(app, `${root}/${oldName}`, `${root}/${newName}`);
+  }
+
+  // Action subfolders are inside each project/课程 folder.
+  for (const projectRoot of [
+    `${root}/${FOLDERS.series}`,
+    `${root}/01_项目`,
+    `${root}/01_系列`,
+  ]) {
+    for (const projectFolder of await listFolders(app, projectRoot)) {
+      await moveOrMergeFolder(app, `${projectFolder}/行动`, `${projectFolder}/${ACTIONS_SUBFOLDER}`);
+    }
+  }
+}
+
 export async function ensureDataStructure(app: App, settings: AssessmentSettings): Promise<void> {
   const root = normalizePath(settings.dataRoot);
+  await migrateLegacyFolderNames(app, settings);
   // 新库使用 01_项目；不自动创建旧 01_系列。
   for (const sub of [
     FOLDERS.framework,
@@ -465,7 +515,8 @@ export async function listActivities(app: App, settings: AssessmentSettings): Pr
   }
 
   records.sort((a, b) => {
-    const dateCompare = (b.meta.date || "").localeCompare(a.meta.date || "");
+    // 项目内行动按日期从早到晚排列，最早的在最上面。
+    const dateCompare = (a.meta.date || "").localeCompare(b.meta.date || "");
     return dateCompare || a.meta.title.localeCompare(b.meta.title, "zh");
   });
   return records;
@@ -524,7 +575,7 @@ function renderSeriesNote(meta: SeriesMeta): string {
   lines.push("");
   lines.push("## 行动");
   lines.push("");
-  lines.push("本项目的行动放在 `行动/` 子文件夹。");
+  lines.push("本项目的行动放在 `行动课时/` 子文件夹。");
   lines.push("");
   return lines.join("\n");
 }
@@ -1104,6 +1155,91 @@ async function frameworkLinkIndex(
   return index;
 }
 
+function overviewLink(path: string, label: string): string {
+  return wikiLink(path, label);
+}
+
+async function writeInfoOverview(
+  app: App,
+  settings: AssessmentSettings,
+  activities: ActivityRecord[],
+  seriesList: SeriesRecord[],
+  groupList: GroupRecord[],
+  studentNames: string[],
+  studentNotes: Map<string, string>,
+): Promise<void> {
+  const lines = [
+    "---",
+    "type: literacy-info-overview",
+    `updated: "${new Date().toISOString()}"`,
+    "---",
+    "",
+    "# 信息总览",
+    "",
+    "> 本文件由素养教师工作台自动维护；点击链接进入对应项目、行动或学员信息。",
+    "",
+    "## 项目/课程",
+    "",
+  ];
+  const projectNames = new Set<string>();
+  for (const series of seriesList) {
+    projectNames.add(series.meta.title);
+    const related = activities.filter((activity) => activity.meta.series === series.meta.title);
+    lines.push(`- ${overviewLink(series.notePath, series.meta.title)}（${related.length} 个行动/课时）`);
+    for (const activity of related) {
+      lines.push(`  - ${overviewLink(activity.notePath, activity.meta.title)}${activity.meta.date ? ` · ${activity.meta.date}` : ""}`);
+    }
+  }
+  for (const activity of activities) {
+    if (!activity.meta.series || projectNames.has(activity.meta.series)) continue;
+    projectNames.add(activity.meta.series);
+    lines.push(`- ${activity.meta.series}（未找到项目笔记，以下为关联行动）`);
+    for (const related of activities.filter((item) => item.meta.series === activity.meta.series)) {
+      lines.push(`  - ${overviewLink(related.notePath, related.meta.title)}${related.meta.date ? ` · ${related.meta.date}` : ""}`);
+    }
+  }
+  if (!projectNames.size) lines.push("- 暂无项目/课程。");
+
+  lines.push("", "## 行动/课时", "");
+  if (activities.length) {
+    for (const activity of activities) {
+      const label = `${activity.meta.title}${activity.meta.series ? ` · ${activity.meta.series}` : ""}${activity.meta.date ? ` · ${activity.meta.date}` : ""}`;
+      lines.push(`- ${overviewLink(activity.notePath, label)}`);
+    }
+  } else {
+    lines.push("- 暂无行动/课时。");
+  }
+
+  lines.push("", "## 学员信息", "");
+  if (studentNames.length) {
+    for (const name of studentNames) {
+      const note = studentNotes.get(name);
+      const count = activities.filter((activity) => activity.meta.participants.includes(name)).length;
+      lines.push(`- ${note ? overviewLink(note, name) : name}（参与 ${count} 个行动/课时）`);
+    }
+  } else {
+    lines.push("- 暂无学员。");
+  }
+
+  lines.push("", "## 小组", "");
+  if (groupList.length) {
+    for (const group of groupList) {
+      lines.push(`- ${overviewLink(group.notePath, group.meta.name)}（${group.meta.members.length} 名成员）`);
+    }
+  } else {
+    lines.push("- 暂无学习小组。");
+  }
+
+  lines.push(
+    "",
+    "## 导师信息",
+    "",
+    `- ${overviewLink(`${settings.dataRoot}/导师信息.md`, "导师信息")}`,
+    "",
+  );
+  await writeText(app, `${settings.dataRoot}/${INFO_OVERVIEW_NOTE}`, lines.join("\n"));
+}
+
 export async function syncAllRelations(app: App, settings: AssessmentSettings): Promise<void> {
   const activities = await listActivities(app, settings);
   const seriesList = await listSeriesRecords(app, settings);
@@ -1235,6 +1371,8 @@ export async function syncAllRelations(app: App, settings: AssessmentSettings): 
       await syncInlineLinks(app, profilePath, entityIndex, new Set([name]));
     }
   }
+
+  await writeInfoOverview(app, settings, activities, seriesList, groupList, studentNames, studentNotes);
 }
 
 export const DEFAULT_FRAMEWORK = `---

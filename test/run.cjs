@@ -117,6 +117,7 @@ test("renderOverviewReport R1 版式", () => {
 
 test("seriesRoots 同时支持 01_项目 与旧 01_系列", () => {
   expect(core.seriesRoots({ dataRoot: "白日梦行动" }), [
+    "白日梦行动/01_项目课程",
     "白日梦行动/01_项目",
     "白日梦行动/01_系列",
   ]);

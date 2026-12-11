@@ -62,7 +62,7 @@ import { parsePlanMarkdown, resolvePlanTargets } from "./plan";
 import { ensureLiteracyProfile } from "./profile";
 import { installBundleFromVault } from "./frameworkBundle";
 import { configureOrgClient, initOrgSession, joinOrganization, leaveOrganization, loginWithEmail, loginWithPhone, orgPublishTeamFramework, orgStatus, refreshOrgSession, requestEmailLoginCode, requestPhoneLoginCode, type PhoneLoginResult } from "./org";
-import { writeMentorProfile } from "./mentorProfile";
+import { readMentorProfile, writeMentorProfile } from "./mentorProfile";
 import { ProjectDesignModal } from "./projectDesignModal";
 import { openStudentDirectory, syncStudentSummariesToOrg } from "./studentDirectory";
 import { openPublicReview, prepareActionProcessPublicReport, preparePublicReport, prepareStudentPublicReport } from "./publicReport";
@@ -72,7 +72,7 @@ import { suggestArtifactLinks, writeArtifactSuggestions } from "./artifactLinks"
 import { approveReport, isApproved, readReview, requestChanges } from "./review";
 import { PendingReviewsModal, ReviewModal, type PendingReviewItem } from "./reviewModal";
 import { writeExternalReport } from "./external";
-import { groupActionsBySeries, LEGACY_SERIES_FOLDER, todayISO } from "./core";
+import { groupActionsBySeries, LEGACY_ACTIONS_SUBFOLDER, LEGACY_PROJECT_FOLDER, LEGACY_SERIES_FOLDER, todayISO } from "./core";
 import { importGetnoteRecordings } from "./ingest";
 import { testGetnoteConnection as testGetnote } from "./getnote";
 
@@ -425,11 +425,13 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       listFrameworks(this.app, this.settings),
       listStudents(this.app, this.settings),
     ]);
+    const defaultMentor = await readMentorProfile(this.app, this.settings);
     new ProjectDesignModal(
       this.app,
       this.settings,
       frameworks,
       students,
+      defaultMentor,
       () => this.openCreateSeries(),
       () => this.refreshViews(),
     ).open();
@@ -438,6 +440,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
   openCreateSeries(): void {
     void (async () => {
       const frameworks = await listFrameworks(this.app, this.settings);
+      const defaultMentor = await readMentorProfile(this.app, this.settings);
       new NewSeriesModal(this.app, frameworks, (input) => {
         void (async () => {
           try {
@@ -450,7 +453,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
             new Notice(`创建项目失败：${error instanceof Error ? error.message : String(error)}`, 8000);
           }
         })();
-      }).open();
+      }, defaultMentor).open();
     })();
   }
 
@@ -458,6 +461,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
     void (async () => {
       const series = await listSeriesRecords(this.app, this.settings);
       const students = await listStudents(this.app, this.settings);
+      const defaultMentor = await readMentorProfile(this.app, this.settings);
       new NewGroupModal(
         this.app,
         series.map((item) => item.meta.title),
@@ -478,6 +482,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
             }
           })();
         },
+        defaultMentor,
       ).open();
     })();
   }
@@ -546,6 +551,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       frameworks,
       settings: this.settings,
       defaultFrameworkRefs: frameworks.length ? [{ id: frameworks[0].id, role: "primary" as const }] : [],
+      defaultMentor: await readMentorProfile(this.app, this.settings),
     };
   }
 
@@ -1108,7 +1114,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
 
   private isReportPath(path: string): boolean {
     if (/教学反馈|审核\.json/.test(path)) return false;
-    return /\/报告\//.test(path) || /行动成长报告|项目成长报告|系列成长报告|阶段成长报告|总报告/.test(path);
+    return /\/报告\//.test(path) || /\/学期报告\//.test(path) || /行动成长报告|项目成长报告|系列成长报告|阶段成长报告|总报告/.test(path);
   }
 
   async exportActiveReportPdf(): Promise<void> {
@@ -1246,13 +1252,16 @@ export default class LiteracyAssessmentPlugin extends Plugin {
     const normalized = normalizePath(path);
     const root = normalizePath(this.settings.dataRoot);
     // 新库使用 01_项目；旧库的 01_系列 仍可定位。
-    for (const folderName of [FOLDERS.series, LEGACY_SERIES_FOLDER]) {
+    for (const folderName of [FOLDERS.series, LEGACY_PROJECT_FOLDER, LEGACY_SERIES_FOLDER]) {
       const seriesMarker = `${root}/${folderName}/`;
       const seriesIndex = normalized.indexOf(seriesMarker);
       if (seriesIndex < 0) continue;
       const rest = normalized.slice(seriesIndex + seriesMarker.length);
       const parts = rest.split("/");
-      const actionIndex = parts.indexOf(ACTIONS_SUBFOLDER);
+      const actionIndex = Math.max(
+        parts.indexOf(ACTIONS_SUBFOLDER),
+        parts.indexOf(LEGACY_ACTIONS_SUBFOLDER),
+      );
       if (actionIndex >= 1 && parts.length > actionIndex + 1) {
         return `${seriesMarker}${parts.slice(0, actionIndex + 2).join("/")}`;
       }

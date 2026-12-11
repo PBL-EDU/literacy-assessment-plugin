@@ -1,6 +1,6 @@
 import { normalizePath, type App } from "obsidian";
 import type { AssessmentSettings } from "./types";
-import { ensureFolder, writeText } from "./vault";
+import { ensureFolder, pathExists, readText, writeText } from "./vault";
 
 export const MENTOR_PROFILE_FILENAME = "导师信息.md";
 
@@ -9,6 +9,27 @@ export function mentorProfilePath(settings: AssessmentSettings): string {
 }
 
 const LEGACY_MENTOR_PROFILE_PATH = "00_框架/导师信息.md";
+
+export async function readMentorProfile(
+  app: App,
+  settings: AssessmentSettings,
+): Promise<string> {
+  await migrateMentorProfile(app, settings);
+  const path = mentorProfilePath(settings);
+  if (await pathExists(app, path)) {
+    try {
+      const markdown = await readText(app, path);
+      const match = /^mentor\s*:\s*["']?([^"'\n]+)["']?\s*$/im.exec(markdown);
+      const fromFrontmatter = match?.[1]?.trim() ?? "";
+      const fromBody = /^-\s*导师[：:]\s*(.+)$/m.exec(markdown)?.[1]?.trim() ?? "";
+      const name = fromFrontmatter || fromBody;
+      if (name) return name;
+    } catch {
+      /* fall through to organization member name */
+    }
+  }
+  return settings.orgMemberName.trim();
+}
 
 export async function migrateMentorProfile(
   app: App,

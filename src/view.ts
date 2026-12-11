@@ -270,15 +270,16 @@ export class LiteracyView extends ItemView {
       if (artifacts.length) linkButton.onclick = () => void this.plugin.openArtifactLinks(activity);
     }
 
-    if (hasProcess) {
-      const publicRow = card.createDiv({ cls: "la-row-assoc" });
-      const publicButton = publicRow.createEl("button", {
-        cls: "la-btn la-btn-small",
-        text: "提交公开审核",
-      });
-      publicButton.title = "提交组织管理员审核；通过后出现在团队主页";
-      publicButton.onclick = () => void this.plugin.submitActionProcess(activity);
-    }
+    const publicRow = card.createDiv({ cls: "la-row-assoc" });
+    const publicButton = publicRow.createEl("button", {
+      cls: "la-btn la-btn-small",
+      text: "提交公开审核",
+    });
+    publicButton.disabled = !hasProcess;
+    publicButton.title = hasProcess
+      ? "提交组织管理员审核；通过后出现在团队主页"
+      : "先生成第 4 步「行动过程记录」，再提交公开审核";
+    if (hasProcess) publicButton.onclick = () => void this.plugin.submitActionProcess(activity);
   }
 
   private addStepButton(

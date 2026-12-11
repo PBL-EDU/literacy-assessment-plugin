@@ -101,6 +101,7 @@ export class ProjectDesignModal extends Modal {
     private readonly settings: AssessmentSettings,
     private readonly frameworks: FrameworkDefinition[],
     private readonly students: string[],
+    private readonly defaultMentor: string,
     onManual: () => void,
     onCreated: () => void,
   ) {
@@ -602,7 +603,7 @@ export class ProjectDesignModal extends Modal {
       const projectInput: NewSeriesInput = {
         title: this.draft.title.trim() || this.brief.title.trim() || "未命名项目",
         type: this.draft.type,
-        mentor: "",
+        mentor: this.defaultMentor,
         description: [this.draft.drivingQuestion, this.draft.outcomes].filter(Boolean).join("\n\n"),
         goalsText: designGoalText(targets, targets.map((target) => target.goalId)),
         framework_refs: designTargetsRefs(targets),
@@ -623,7 +624,7 @@ export class ProjectDesignModal extends Modal {
           status: "计划中",
           startTime: "",
           endTime: "",
-          mentor: "",
+          mentor: this.defaultMentor,
           participantsText: "",
           goalsText: designGoalText(activityTargets, activity.goalIds),
           steps: activity.steps,

@@ -362,15 +362,19 @@ export function resolveFrameworkPath(settings: AssessmentSettings): string {
 }
 
 export const LEGACY_SERIES_FOLDER = "01_系列";
+export const LEGACY_PROJECT_FOLDER = "01_项目";
+export const LEGACY_REPORT_FOLDER = "06_报告";
+export const LEGACY_ACTIONS_SUBFOLDER = "行动";
 
 export function seriesRoot(settings: AssessmentSettings): string {
   return `${settings.dataRoot}/${FOLDERS.series}`;
 }
 
-/** 新库优先 01_项目；旧库继续读 01_系列。 */
+/** 新库优先 01_项目课程；旧库继续读 01_项目 / 01_系列。 */
 export function seriesRoots(settings: AssessmentSettings): string[] {
   return [
     seriesRoot(settings),
+    `${settings.dataRoot}/${LEGACY_PROJECT_FOLDER}`,
     `${settings.dataRoot}/${LEGACY_SERIES_FOLDER}`,
   ];
 }
