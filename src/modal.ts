@@ -326,6 +326,10 @@ interface StepDraft {
   duration: string;
   resourcesText: string;
   goalRefsText: string;
+  teacherMovesText: string;
+  studentTasksText: string;
+  observationFocusText: string;
+  evidencePlanText: string;
 }
 
 const STEP_RESOURCE_TYPES: StepResourceType[] = ["图书", "视频", "学习单", "链接", "其他"];
@@ -340,7 +344,17 @@ function nextStepId(steps: StepDraft[]): string {
 }
 
 function newStepDraft(id: string): StepDraft {
-  return { id, content: "", duration: "", resourcesText: "", goalRefsText: "" };
+  return {
+    id,
+    content: "",
+    duration: "",
+    resourcesText: "",
+    goalRefsText: "",
+    teacherMovesText: "",
+    studentTasksText: "",
+    observationFocusText: "",
+    evidencePlanText: "",
+  };
 }
 
 function parseResourceLines(text: string): StepResource[] {
@@ -367,6 +381,13 @@ function parseResourceLines(text: string): StepResource[] {
   return out;
 }
 
+function parseLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 function normalizeStepDrafts(drafts: StepDraft[]): ActionStep[] {
   return drafts
     .map((draft, index) => {
@@ -382,6 +403,10 @@ function normalizeStepDrafts(drafts: StepDraft[]): ActionStep[] {
           .split(/[，,、;；\n]/)
           .map((item) => item.trim())
           .filter(Boolean),
+        ...(parseLines(draft.teacherMovesText).length ? { teacherMoves: parseLines(draft.teacherMovesText) } : {}),
+        ...(parseLines(draft.studentTasksText).length ? { studentTasks: parseLines(draft.studentTasksText) } : {}),
+        ...(parseLines(draft.observationFocusText).length ? { observationFocus: parseLines(draft.observationFocusText) } : {}),
+        ...(parseLines(draft.evidencePlanText).length ? { evidencePlan: parseLines(draft.evidencePlanText) } : {}),
       };
     })
     .filter((step) => step.content);
@@ -642,6 +667,47 @@ export class NewActivityModal extends Modal {
             step.goalRefsText = value;
           }),
         );
+
+      new Setting(card)
+        .setName("教师引导")
+        .setDesc("每行一条；本步骤教师说什么、做什么")
+        .addTextArea((area) => {
+          area.setPlaceholder("示范观察方式\n追问和澄清").setValue(step.teacherMovesText).onChange((value) => {
+            step.teacherMovesText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("学生任务")
+        .setDesc("每行一条；本步骤学生具体做什么")
+        .addTextArea((area) => {
+          area.setPlaceholder("记录事实\n访谈店主").setValue(step.studentTasksText).onChange((value) => {
+            step.studentTasksText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("观察点")
+        .setDesc("每行一条；本步骤具体可观察的行为")
+        .addTextArea((area) => {
+          area.setPlaceholder("能复述任务\n观察记录完整").setValue(step.observationFocusText).onChange((value) => {
+            step.observationFocusText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("证据")
+        .setDesc("每行一条；本步骤产生的证据")
+        .addTextArea((area) => {
+          area.setPlaceholder("任务卡\n访谈记录").setValue(step.evidencePlanText).onChange((value) => {
+            step.evidencePlanText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
     });
   }
 
@@ -793,7 +859,7 @@ export class NewActivityModal extends Modal {
     const max = Math.max(5, count + 2);
     this.sequenceSelect.empty();
     for (let index = 1; index <= max; index++) {
-      const option = this.sequenceSelect.createEl("option", { text: `第 ${index} 次` });
+      const option = this.sequenceSelect.createEl("option", { text: `No.${String(index).padStart(2, "0")}` });
       option.value = String(index);
     }
     const next = String(count + 1);
@@ -830,6 +896,10 @@ export class EditActivityStepsModal extends Modal {
             .map((resource) => [resource.type, resource.title, resource.path || resource.url || ""].filter(Boolean).join(" | "))
             .join("\n"),
           goalRefsText: step.goalRefs.join(", "),
+          teacherMovesText: (step.teacherMoves ?? []).join("\n"),
+          studentTasksText: (step.studentTasks ?? []).join("\n"),
+          observationFocusText: (step.observationFocus ?? []).join("\n"),
+          evidencePlanText: (step.evidencePlan ?? []).join("\n"),
         }))
       : [newStepDraft("S01")];
   }
@@ -915,6 +985,46 @@ export class EditActivityStepsModal extends Modal {
             step.goalRefsText = value;
           }),
         );
+
+      new Setting(card)
+        .setName("教师引导")
+        .setDesc("每行一条；本步骤教师说什么、做什么")
+        .addTextArea((area) => {
+          area.setPlaceholder("示范观察方式\n追问和澄清").setValue(step.teacherMovesText).onChange((value) => {
+            step.teacherMovesText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("学生任务")
+        .setDesc("每行一条；本步骤学生具体做什么")
+        .addTextArea((area) => {
+          area.setPlaceholder("记录事实\n访谈店主").setValue(step.studentTasksText).onChange((value) => {
+            step.studentTasksText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("观察点")
+        .setDesc("每行一条；本步骤具体可观察的行为")
+        .addTextArea((area) => {
+          area.setPlaceholder("能复述任务\n观察记录完整").setValue(step.observationFocusText).onChange((value) => {
+            step.observationFocusText = value;
+          });
+          area.inputEl.rows = 2;
+        });
+
+      new Setting(card)
+        .setName("证据")
+        .setDesc("每行一条；本步骤产生的证据")
+        .addTextArea((area) => {
+          area.setPlaceholder("任务卡\n访谈记录").setValue(step.evidencePlanText).onChange((value) => {
+            step.evidencePlanText = value;
+          });
+          area.inputEl.rows = 2;
+        });
     });
   }
 

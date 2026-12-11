@@ -17,6 +17,7 @@ import {
   listArtifacts,
   listGroups,
   listSeriesRecords,
+  normalizeActionNumbers,
   normalizeEntityFilenames,
   openFile,
   pathExists,
@@ -24,6 +25,7 @@ import {
   readText,
   syncAllRelations,
   updateActivityStatus,
+  walkFiles,
   updateActivitySteps,
   writeText,
 } from "./vault";
@@ -63,6 +65,8 @@ import { ensureLiteracyProfile } from "./profile";
 import { installBundleFromVault } from "./frameworkBundle";
 import { configureOrgClient, initOrgSession, joinOrganization, leaveOrganization, loginWithEmail, loginWithPhone, orgPublishTeamFramework, orgStatus, refreshOrgSession, requestEmailLoginCode, requestPhoneLoginCode, type PhoneLoginResult } from "./org";
 import { readMentorProfile, writeMentorProfile } from "./mentorProfile";
+import { syncOrganizationData } from "./orgSync";
+import { orgSetReportStatus } from "./org";
 import { ProjectDesignModal } from "./projectDesignModal";
 import { openStudentDirectory, syncStudentSummariesToOrg } from "./studentDirectory";
 import { openPublicReview, prepareActionProcessPublicReport, preparePublicReport, prepareStudentPublicReport } from "./publicReport";
@@ -100,6 +104,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       if (this.organizationStatus().status === "active") {
         await syncOrgFrameworks(this.app, this.settings).catch(() => []);
         await syncTeamFrameworks(this.app, this.settings).catch(() => []);
+        void syncOrganizationData(this.app, this.settings, () => this.saveSettings()).catch(() => undefined);
       }
       this.refreshViews();
     });
@@ -165,9 +170,29 @@ export default class LiteracyAssessmentPlugin extends Plugin {
     this.addCommand({ id: "export-pdf", name: "导出当前报告为 PDF", callback: () => void this.exportActiveReportPdf() });
     this.addCommand({ id: "sync-links", name: "同步双链关系", callback: () => void this.syncRelations() });
     this.addCommand({
+      id: "sync-org-data",
+      name: "同步组织数据",
+      callback: () => void this.syncOrgData(),
+    });
+    this.addCommand({
+      id: "submit-synced-report",
+      name: "提交当前同步报告审核",
+      callback: () => void this.submitSyncedReport(),
+    });
+    this.addCommand({
+      id: "open-sync-conflicts",
+      name: "查看同步冲突",
+      callback: () => void this.openSyncConflicts(),
+    });
+    this.addCommand({
       id: "normalize-filenames",
       name: "规范化实体文件名（旧库迁移）",
       callback: () => void this.normalizeFilenames(),
+    });
+    this.addCommand({
+      id: "normalize-action-numbers",
+      name: "规范化行动编号（No.01）",
+      callback: () => void this.normalizeActionSequences(),
     });
     this.addCommand({ id: "create-folders", name: "创建数据目录结构", callback: () => void this.createDataStructure() });
     this.addCommand({ id: "test-ai", name: "测试 AI 连接", callback: () => void this.testAiConnectionNotice() });
@@ -488,6 +513,10 @@ export default class LiteracyAssessmentPlugin extends Plugin {
   }
 
   openCreateStudent(): void {
+    if (this.settings.orgRefreshToken) {
+      new Notice("已加入组织：学生由组织后台录入，插件端暂不支持新建学生。", 8000);
+      return;
+    }
     new NewStudentModal(this.app, (name, aliases) => {
       void (async () => {
         try {
@@ -1180,6 +1209,51 @@ export default class LiteracyAssessmentPlugin extends Plugin {
     }
   }
 
+  async submitSyncedReport(): Promise<void> {
+    const file = this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice("请先打开一份报告。");
+      return;
+    }
+    const entityId = this.settings.syncReportIds?.[file.path];
+    if (!entityId) {
+      new Notice("当前文件没有同步报告记录，请先运行「同步组织数据」。");
+      return;
+    }
+    try {
+      const result = await orgSetReportStatus(entityId, "submitted");
+      new Notice(`报告已提交审核，revision ${result.revision}。`);
+    } catch (error) {
+      new Notice(`提交失败：${error instanceof Error ? error.message : String(error)}`, 9000);
+    }
+  }
+
+  async openSyncConflicts(): Promise<void> {
+    const files = (await walkFiles(this.app, this.settings.dataRoot))
+      .filter((path) => /同步冲突_\d+\.json$/.test(path))
+      .sort();
+    const latest = files.pop();
+    if (!latest) {
+      new Notice("没有同步冲突文件。");
+      return;
+    }
+    await openFile(this.app, latest);
+  }
+
+  async syncOrgData(): Promise<void> {
+    try {
+      const summary = await syncOrganizationData(this.app, this.settings, () => this.saveSettings());
+      await syncAllRelations(this.app, this.settings);
+      new Notice(
+        `组织数据同步完成：学生 ${summary.students}，项目 ${summary.projects}，行动 ${summary.actions}，小组 ${summary.groups}，报告 ${summary.reports}，冲突 ${summary.conflicts}。`,
+        12000,
+      );
+      this.refreshViews();
+    } catch (error) {
+      new Notice(`组织数据同步失败：${error instanceof Error ? error.message : String(error)}`, 10000);
+    }
+  }
+
   async syncRelations(): Promise<void> {
     try {
       await syncAllRelations(this.app, this.settings);
@@ -1187,6 +1261,17 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       this.refreshViews();
     } catch (error) {
       new Notice(`同步双链失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+    }
+  }
+
+  async normalizeActionSequences(): Promise<void> {
+    try {
+      const changed = await normalizeActionNumbers(this.app, this.settings);
+      await syncAllRelations(this.app, this.settings);
+      new Notice(changed ? `已规范化 ${changed} 个行动编号。` : "行动编号已符合规范。");
+      this.refreshViews();
+    } catch (error) {
+      new Notice(`规范化行动编号失败：${error instanceof Error ? error.message : String(error)}`, 8000);
     }
   }
 

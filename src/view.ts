@@ -104,9 +104,13 @@ export class LiteracyView extends ItemView {
     const newGroup = peopleGroup.createEl("button", { cls: "la-btn", text: "新建小组" });
     newGroup.onclick = () => this.plugin.openCreateGroup();
     const newStudent = peopleGroup.createEl("button", { cls: "la-btn", text: "新建同学" });
+    newStudent.disabled = Boolean(this.plugin.settings.orgRefreshToken);
+    newStudent.title = newStudent.disabled ? "已加入组织：学生由组织后台录入" : "新建同学";
     newStudent.onclick = () => this.plugin.openCreateStudent();
 
     const manageGroup = this.createToolGroup(toolbar, "管理");
+    const orgSync = manageGroup.createEl("button", { cls: "la-btn", text: "同步组织" });
+    orgSync.onclick = () => void this.plugin.syncOrgData();
     const sync = manageGroup.createEl("button", { cls: "la-btn", text: "同步得到" });
     sync.onclick = () => void this.plugin.runGetnoteSync();
     const catalog = manageGroup.createEl("button", { cls: "la-btn", text: "查看导入" });

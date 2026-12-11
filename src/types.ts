@@ -188,6 +188,9 @@ export interface AssessmentSettings {
   orgTeamName: string;
   orgMemberId: string;
   studentSyncEnabled: boolean;
+  orgSyncCursor: number;
+  syncRevisions: Record<string, number>;
+  syncReportIds: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: AssessmentSettings = {
@@ -235,6 +238,9 @@ export const DEFAULT_SETTINGS: AssessmentSettings = {
   orgId: "",
   orgMemberName: "",
   studentSyncEnabled: false,
+  orgSyncCursor: 0,
+  syncRevisions: {},
+  syncReportIds: {},
   orgTeamName: "",
   orgMemberId: "",
 };
@@ -291,6 +297,25 @@ export interface ActionStep {
   resources: StepResource[];
   /** Optional goal references, e.g. CCD.3 */
   goalRefs: string[];
+  /** Step-specific teacher moves */
+  teacherMoves?: string[];
+  /** Step-specific student tasks */
+  studentTasks?: string[];
+  /** Step-specific observation focus */
+  observationFocus?: string[];
+  /** Step-specific evidence plan */
+  evidencePlan?: string[];
+}
+
+export interface ActionDesign {
+  /** Overall action materials/venue */
+  materials?: string[];
+  /** Differentiation support for the whole action */
+  differentiation?: string[];
+  /** Risks and alternatives for the whole action */
+  risks?: string[];
+  /** Legacy AI flow; merged into steps when possible, not rendered separately. */
+  flow?: string[];
 }
 
 export interface ActivityMeta {
@@ -305,6 +330,7 @@ export interface ActivityMeta {
   goals: string[];
   steps?: ActionStep[];
   steps_status?: "ready" | "needs_review";
+  design?: ActionDesign;
   framework: string;
   framework_refs?: FrameworkRef[];
   targets?: TargetRef[];
@@ -398,6 +424,7 @@ export interface NewActivityInput {
   participantsText: string;
   goalsText: string;
   steps?: ActionStep[];
+  design?: ActionDesign;
   /** planned 行动可先创建，后续排期 */
   status?: string;
   series: string;

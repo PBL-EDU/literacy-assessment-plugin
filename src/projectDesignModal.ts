@@ -429,12 +429,7 @@ export class ProjectDesignModal extends Modal {
     }
 
     this.renderActivitySteps(card, activity);
-    this.renderListField(card, "行动流程", activity.flow, "一行一步");
-    this.renderListField(card, "教师引导", activity.teacherMoves, "教师说什么、做什么");
-    this.renderListField(card, "学生任务", activity.studentTasks, "学生具体做什么");
     this.renderListField(card, "材料建议", activity.materials, "所需材料");
-    this.renderListField(card, "观察点", activity.observationFocus, "具体可观察的行为");
-    this.renderListField(card, "证据计划", activity.evidencePlan, "学生产出或记录");
     this.renderListField(card, "差异化支持", activity.differentiation, "对不同学生的支持");
     this.renderListField(card, "风险与替代", activity.risks, "可能的问题和替代方案");
   }
@@ -501,6 +496,15 @@ export class ProjectDesignModal extends Modal {
       resources.oninput = () => {
         step.resources = parseDesignResourceLines(resources.value);
       };
+
+      step.teacherMoves ??= [];
+      step.studentTasks ??= [];
+      step.observationFocus ??= [];
+      step.evidencePlan ??= [];
+      this.renderListField(row, "教师引导", step.teacherMoves, "本步骤教师说什么、做什么");
+      this.renderListField(row, "学生任务", step.studentTasks, "本步骤学生具体做什么");
+      this.renderListField(row, "观察点", step.observationFocus, "本步骤具体可观察的行为");
+      this.renderListField(row, "证据", step.evidencePlan, "本步骤产生的证据");
     });
     const add = box.createEl("button", { text: "+ 添加步骤" });
     add.onclick = () => {
@@ -546,7 +550,23 @@ export class ProjectDesignModal extends Modal {
 
   private async appendProjectDesign(path: string): Promise<void> {
     if (!this.draft) return;
+    const briefRows = [
+      ["项目名称", this.brief.title],
+      ["学生愿望", this.brief.studentWishes],
+      ["学生担忧", this.brief.studentConcerns],
+      ["限制条件", this.brief.constraints],
+      ["教师希望", this.brief.teacherIntent],
+      ["年级/年龄", this.brief.ageOrGrade],
+      ["时长", this.brief.duration],
+      ["重点方向", this.brief.focusDirections],
+      ["可用材料", this.brief.materials],
+      ["期望成果", this.brief.desiredOutcome],
+    ].filter(([, value]) => value.trim());
+    const inputSection = briefRows.length
+      ? ["## 项目设计输入", "", ...briefRows.map(([label, value]) => `- ${label}：${value}`), ""]
+      : [];
     const parts = [
+      ...inputSection,
       "## 设计说明",
       "",
       this.draft.source ? `### 项目来源\n${this.draft.source}` : "",
@@ -555,26 +575,6 @@ export class ProjectDesignModal extends Modal {
       this.draft.assessmentPlan ? `### 评估计划\n${this.draft.assessmentPlan}` : "",
       this.draft.observationPlan ? `### 观察计划\n${this.draft.observationPlan}` : "",
     ].filter(Boolean);
-    const markdown = await readText(this.app, path);
-    await writeText(this.app, path, `${markdown.trimEnd()}\n\n${parts.join("\n\n")}\n`);
-  }
-
-  private async appendActionDesign(path: string, activity: DesignActivity): Promise<void> {
-    const section = (title: string, values: string[]): string =>
-      values.length ? `### ${title}\n${values.map((value) => `- ${value}`).join("\n")}` : "";
-    const parts = [
-      "## 行动设计",
-      "",
-      section("行动流程", activity.flow),
-      section("教师引导", activity.teacherMoves),
-      section("学生任务", activity.studentTasks),
-      section("材料建议", activity.materials),
-      section("观察点", activity.observationFocus),
-      section("证据计划", activity.evidencePlan),
-      section("差异化支持", activity.differentiation),
-      section("风险与替代", activity.risks),
-    ].filter(Boolean);
-    if (!parts.length) return;
     const markdown = await readText(this.app, path);
     await writeText(this.app, path, `${markdown.trimEnd()}\n\n${parts.join("\n\n")}\n`);
   }
@@ -628,6 +628,12 @@ export class ProjectDesignModal extends Modal {
           participantsText: "",
           goalsText: designGoalText(activityTargets, activity.goalIds),
           steps: activity.steps,
+          design: {
+            materials: activity.materials,
+            differentiation: activity.differentiation,
+            risks: activity.risks,
+            flow: activity.flow,
+          },
           series: project.meta.title,
           sequence: String(index + 1),
           groups: [],
@@ -635,8 +641,7 @@ export class ProjectDesignModal extends Modal {
           targets: activityTargets.map(targetRefFromDesign),
           student_targets: designStudentOverrides(this.draft),
         };
-        const created = await createActivity(this.app, this.settings, input);
-        await this.appendActionDesign(created.notePath, activity);
+        await createActivity(this.app, this.settings, input);
       }
       await syncAllRelations(this.app, this.settings);
       await openFile(this.app, project.notePath);

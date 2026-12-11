@@ -123,8 +123,10 @@ test("seriesRoots 同时支持 01_项目 与旧 01_系列", () => {
   ]);
 });
 
-test("activityFolderName 用日期前缀", () => {
-  expect(core.activityFolderName("2026-11-06", "社区小店调研"), "2026-11-06_社区小店调研");
+test("activityFolderName 用 No.XX 前缀", () => {
+  expect(core.actionNo(1), "No.01");
+  expect(core.actionNo(10), "No.10");
+  expect(core.activityFolderName(1, "社区小店调研"), "No.01_社区小店调研");
 });
 
 test("classifyFile 分类", () => {
@@ -648,6 +650,10 @@ test("normalizeActionSteps keeps order, duration, resources and optional goals",
       duration: "15",
       goalRefs: ["CCD.3"],
       resources: [{ type: "学习单", title: "记录单", path: "素材/a.pdf" }],
+      teacherMoves: ["追问"],
+      studentTasks: ["记录事实"],
+      observationFocus: ["能说明原因"],
+      evidencePlan: ["访谈记录"],
     },
     {
       id: "S01",
@@ -667,6 +673,10 @@ test("normalizeActionSteps keeps order, duration, resources and optional goals",
   expect(steps[0].resources[0].url, "https://example.com/a");
   expect(steps[1].goalRefs, ["CCD.3"]);
   expect(steps[1].resources[0].path, "素材/a.pdf");
+  expect(steps[1].teacherMoves, ["追问"]);
+  expect(steps[1].studentTasks, ["记录事实"]);
+  expect(steps[1].observationFocus, ["能说明原因"]);
+  expect(steps[1].evidencePlan, ["访谈记录"]);
 });
 
 test("normalizeActivityMeta parses steps frontmatter", () => {

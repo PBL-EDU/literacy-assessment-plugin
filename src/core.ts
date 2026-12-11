@@ -27,6 +27,7 @@ import type {
   TeachingFeedback,
 } from "./types";
 import { ACTIVITY_NOTE, ACTIONS_SUBFOLDER, FOLDERS, SUBFOLDERS } from "./types";
+import type { ActionDesign } from "./types";
 
 const AUDIO_EXTS = new Set(["mp3", "m4a", "wav", "aac", "ogg", "flac", "amr", "wma", "opus", "mpga"]);
 const VIDEO_EXTS = new Set(["mp4", "mov", "mkv", "avi", "webm", "m4v", "mpeg", "mpg"]);
@@ -132,8 +133,16 @@ export function makeActionId(date: string, title: string): string {
   return `act_${digits}_${hashString(title).slice(0, 6)}`;
 }
 
-export function activityFolderName(date: string, title: string): string {
-  return `${date || todayISO()}_${sanitizeName(title)}`;
+export function actionNo(sequence: number): string {
+  return `No.${String(Math.max(1, Math.round(sequence))).padStart(2, "0")}`;
+}
+
+export function activityFolderName(sequence: number, title: string): string {
+  return `${actionNo(sequence)}_${sanitizeName(title)}`;
+}
+
+export function actionFileBase(sequence: number, title: string): string {
+  return `${actionNo(sequence)}_${sanitizeName(title)}`;
 }
 
 export function todayISO(): string {
@@ -261,6 +270,10 @@ export function normalizeActionSteps(value: unknown): ActionStep[] {
     if (!content) continue;
     const rawDuration = asNumber(record.duration, 0);
     const id = asString(record.id) || `S${String(index + 1).padStart(2, "0")}`;
+    const teacherMoves = asStringArray(record.teacherMoves ?? record.teacher_moves);
+    const studentTasks = asStringArray(record.studentTasks ?? record.student_tasks);
+    const observationFocus = asStringArray(record.observationFocus ?? record.observation_focus);
+    const evidencePlan = asStringArray(record.evidencePlan ?? record.evidence_plan);
     out.push({
       id,
       order: Math.max(1, Math.round(asNumber(record.order, index + 1))),
@@ -268,6 +281,10 @@ export function normalizeActionSteps(value: unknown): ActionStep[] {
       ...(rawDuration > 0 ? { duration: Math.round(rawDuration) } : {}),
       resources: normalizeStepResources(record.resources),
       goalRefs: asStringArray(record.goalRefs ?? record.goal_refs),
+      ...(teacherMoves.length ? { teacherMoves } : {}),
+      ...(studentTasks.length ? { studentTasks } : {}),
+      ...(observationFocus.length ? { observationFocus } : {}),
+      ...(evidencePlan.length ? { evidencePlan } : {}),
     });
   }
   return out.sort((a, b) => a.order - b.order);
@@ -622,8 +639,28 @@ export function normalizeStudentTargets(value: unknown): Record<string, StudentT
   return out;
 }
 
+export function normalizeActionDesign(value: unknown): ActionDesign | undefined {
+  const record = asRecord(value);
+  const design: ActionDesign = {
+    materials: asStringArray(record.materials),
+    differentiation: asStringArray(record.differentiation),
+    risks: asStringArray(record.risks),
+    flow: asStringArray(record.flow),
+  };
+  return design.materials?.length || design.differentiation?.length || design.risks?.length || design.flow?.length
+    ? design
+    : undefined;
+}
+
 export function normalizeActivityMeta(raw: Record<string, unknown>, folder: string): ActivityMeta {
-  const title = asString(raw.title) || folder.split(/[\\/]/).pop()?.replace(/^\d{4}-\d{2}-\d{2}_/, "") || "未命名行动";
+  const title =
+    asString(raw.title) ||
+    folder
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/^No\.\d+_/, "")
+      .replace(/^\d{4}-\d{2}-\d{2}_/, "") ||
+    "未命名行动";
   const type = normalizeActivityType(asString(raw.type, "行动"));
   const date = asString(raw.date) || todayISO();
   const series = asString(raw.series);
@@ -639,6 +676,7 @@ export function normalizeActivityMeta(raw: Record<string, unknown>, folder: stri
     participants: asStringArray(raw.participants),
     goals: asStringArray(raw.goals),
     steps: normalizeActionSteps(raw.steps),
+    design: normalizeActionDesign(raw.design),
     steps_status:
       raw.steps_status === "needs_review" || !Array.isArray(raw.steps) ? "needs_review" : "ready",
     framework: asString(raw.framework),

@@ -600,3 +600,43 @@ export class OrgHttpError extends Error {
     this.name = "OrgHttpError";
   }
 }
+
+export interface OrgSyncChange {
+  entityType: "project" | "action" | "group" | "report" | "design_input";
+  entityId: string;
+  baseRevision?: number;
+  payload: Record<string, unknown>;
+}
+
+export async function orgSyncPull(cursor: number): Promise<{
+  cursor: number;
+  changes: Array<{ entityType: string; entityId: string; revision: number; deleted: boolean; payload: unknown }>;
+  students: Array<{ id: string; name: string; aliases: string[]; teamId: string | null; status: string }>;
+}> {
+  return (await orgGet(`/api/sync/pull?cursor=${encodeURIComponent(String(cursor))}`)) as never;
+}
+
+export async function orgSyncPush(changes: OrgSyncChange[]): Promise<{
+  accepted: Array<{ entityType: string; entityId: string; revision: number }>;
+  conflicts: Array<{ entityType: string; entityId: string; serverRevision: number; reason: string }>;
+}> {
+  const response = await authorizedRequest("/api/sync/push", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ changes }),
+  });
+  if (response.status >= 400) throw new OrgHttpError(response.status, response.text);
+  return JSON.parse(response.text) as never;
+}
+
+
+
+export async function orgSetReportStatus(entityId: string, status: "submitted" | "draft"): Promise<{ revision: number }> {
+  const response = await authorizedRequest(`/api/sync/reports/${encodeURIComponent(entityId)}/status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (response.status >= 400) throw new OrgHttpError(response.status, response.text);
+  return JSON.parse(response.text) as never;
+}

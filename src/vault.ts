@@ -18,11 +18,13 @@ import type {
   SeriesRecord,
   StudentProfile,
 } from "./types";
-import { ACTION_PROCESS_REPORT_NOTE, ACTIONS_SUBFOLDER, ACTIVITY_NOTE, FOLDERS, GROUP_NOTE, INFO_OVERVIEW_NOTE, SERIES_NOTE, STUDENT_NOTE, SUBFOLDERS } from "./types";
+import { ACTION_PROCESS_REPORT_NOTE, ACTIONS_SUBFOLDER, ACTIVITY_NOTE, FOLDERS, GROUP_NOTE, INFO_OVERVIEW_NOTE, SERIES_NOTE, STUDENT_NOTE, SUBFOLDERS, type TargetRef } from "./types";
 import { studentTargetsYamlLines, targetYamlLines } from "./targets";
 import { applyArtifactLinks, relativeArtifactPath } from "./artifactLinksCore";
 import { readArtifactLinkStore } from "./artifactLinks";
 import {
+  actionFileBase,
+  actionNo,
   activityFolderName,
   activityReportFileName,
   asRecord,
@@ -532,6 +534,100 @@ async function uniqueFolder(app: App, root: string, base: string): Promise<strin
   return candidate;
 }
 
+function markdownCell(value: string): string {
+  return (value || "").replace(/\|/g, "｜").replace(/\r?\n/g, "<br>").trim() || "—";
+}
+
+function targetTableLines(targets: TargetRef[], mode: "project" | "action", fallbackGoals: string[] = []): string[] {
+  if (mode === "project") {
+    const lines = [
+      "| 目标ID | 目标 | 维度 | 期望等级 | 证据/观察点 | 来源框架 |",
+      "| --- | --- | --- | --- | --- | --- |",
+    ];
+    for (const target of targets) {
+      const dimension = target.path.split("/")[0] || "—";
+      const expected = target.expectedLevel || target.expectedLevelText || "—";
+      lines.push(
+        `| ${markdownCell(target.goalId)} | ${markdownCell(target.title)} | ${markdownCell(dimension)} | ${markdownCell(expected)} | — | ${markdownCell(target.frameworkName)} |`,
+      );
+    }
+    if (!targets.length && fallbackGoals.length) {
+      for (const goal of fallbackGoals) lines.push(`| — | ${markdownCell(goal)} | — | — | — | — |`);
+    } else if (!targets.length) {
+      lines.push("| — | — | — | — | — | — |");
+    }
+    return lines;
+  }
+  const lines = [
+    "| 目标ID | 目标 | 维度 | 期望等级 | 本行动关注点 | 证据 |",
+    "| --- | --- | --- | --- | --- | --- |",
+  ];
+  for (const target of targets) {
+    const dimension = target.path.split("/")[0] || "—";
+    const expected = target.expectedLevel || target.expectedLevelText || "—";
+    lines.push(
+      `| ${markdownCell(target.goalId)} | ${markdownCell(target.title)} | ${markdownCell(dimension)} | ${markdownCell(expected)} | ${markdownCell(target.description ?? "")} | — |`,
+    );
+  }
+  if (!targets.length && fallbackGoals.length) {
+    for (const goal of fallbackGoals) lines.push(`| — | ${markdownCell(goal)} | — | — | — | — |`);
+  } else if (!targets.length) {
+    lines.push("| — | — | — | — | — | — |");
+  }
+  return lines;
+}
+
+function actionListHeading(): string {
+  return "## 行动设计";
+}
+
+function projectActionListLines(series: SeriesMeta, activities: ActivityRecord[]): string[] {
+  const related = activities
+    .filter((activity) => activity.meta.series === series.title)
+    .sort((a, b) => {
+      const aSeq = a.meta.sequence ?? 0;
+      const bSeq = b.meta.sequence ?? 0;
+      if (aSeq && bSeq) return aSeq - bSeq;
+      if (aSeq) return -1;
+      if (bSeq) return 1;
+      return (a.meta.date || "").localeCompare(b.meta.date || "");
+    });
+  const lines = [actionListHeading(), ""];
+  if (!related.length) {
+    lines.push("（暂无行动/课时。保存后由插件同步。）");
+    lines.push("");
+    return lines;
+  }
+  for (const activity of related) {
+    const no = activity.meta.sequence ? `${actionNo(activity.meta.sequence)} ` : "";
+    const label = `${no}${activity.meta.title}`.trim();
+    const link = activity.notePath ? wikiLink(activity.notePath, label) : label;
+    lines.push(`- ${link}`);
+    if (activity.meta.date) lines.push(`  - 日期：${activity.meta.date}`);
+    const goals = activity.meta.targets?.length
+      ? activity.meta.targets.map((target) => target.goalId).join("、")
+      : activity.meta.goals.join("、");
+    if (goals) lines.push(`  - 关联目标：${goals}`);
+  }
+  lines.push("");
+  return lines;
+}
+
+function upsertProjectActionList(body: string, lines: string[]): string {
+  const heading = actionListHeading();
+  const start = body.indexOf(heading);
+  const block = lines.join("\n").trimEnd();
+  if (start < 0) {
+    const relation = body.indexOf("## 关联");
+    if (relation >= 0) return `${body.slice(0, relation).trimEnd()}\n\n${block}\n\n${body.slice(relation).trimStart()}`;
+    return `${body.trimEnd()}\n\n${block}\n`;
+  }
+  const afterHeading = body.slice(start + heading.length);
+  const next = /\n##\s+/.exec(afterHeading);
+  const end = next ? start + heading.length + next.index + 1 : body.length;
+  return `${body.slice(0, start)}${block}\n${body.slice(end).replace(/^\n+/, "")}`;
+}
+
 function renderSeriesNote(meta: SeriesMeta): string {
   const lines: string[] = [];
   lines.push("---");
@@ -568,14 +664,13 @@ function renderSeriesNote(meta: SeriesMeta): string {
   lines.push("");
   lines.push(meta.description || "（补充这个项目要做什么、为什么做。）");
   lines.push("");
-  lines.push("## 教学目标");
+  lines.push("## 项目目标");
   lines.push("");
-  if (meta.goals.length) for (const goal of meta.goals) lines.push(`- ${goal}`);
-  else lines.push("（补充这个项目的核心目标。）");
+  lines.push(...targetTableLines(meta.targets ?? [], "project", meta.goals));
   lines.push("");
-  lines.push("## 行动");
+  lines.push("## 行动设计");
   lines.push("");
-  lines.push("本项目的行动放在 `行动课时/` 子文件夹。");
+  lines.push("（行动列表由插件同步；按 No.01、No.02 顺序生成。）");
   lines.push("");
   return lines.join("\n");
 }
@@ -702,28 +797,44 @@ export async function listStudentProfiles(app: App, settings: AssessmentSettings
   return profiles;
 }
 
+function stepListCell(values: string[] | undefined): string {
+  return (values ?? []).map(markdownCell).filter((value) => value && value !== "—").join("<br>");
+}
+
+function stepResourcesCell(step: ActionStep): string {
+  if (!step.resources.length) return "—";
+  return step.resources
+    .map((resource) => {
+      const location = resource.path ? `（${resource.path}）` : resource.url ? `（${resource.url}）` : "";
+      return `${resource.type}：${resource.title}${location}`;
+    })
+    .map(markdownCell)
+    .join("<br>");
+}
+
 function renderStepSectionLines(steps: ActionStep[]): string[] {
   const lines: string[] = [];
   lines.push("## 行动步骤");
   lines.push("");
   if (!steps.length) {
-    lines.push("（待补充：本次行动按步骤记录，每个步骤包含内容、时长和资源。）");
+    lines.push("（待补充：本次行动按步骤记录，每个步骤包含内容、时长、资源、教师引导、学生任务、观察点和证据。）");
+    lines.push("");
     return lines;
   }
+  lines.push("| 序号 | 步骤 | 时长 | 资源 | 关联目标 | 教师引导 | 学生任务 | 观察点 | 证据 |");
+  lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const step of steps) {
-    lines.push(`### ${step.order}. ${step.content}`);
-    lines.push("");
-    if (step.duration) lines.push(`- 预计时长：${step.duration} 分钟`);
-    if (step.goalRefs.length) lines.push(`- 关联目标：${step.goalRefs.join("、")}`);
-    if (step.resources.length) {
-      lines.push("- 资源：");
-      for (const resource of step.resources) {
-        const location = resource.path ? `（${resource.path}）` : resource.url ? `（${resource.url}）` : "";
-        lines.push(`  - ${resource.type}：${resource.title}${location}`);
-      }
-    }
-    lines.push("");
+    lines.push(
+      `| ${step.order} | ${markdownCell(step.content)} | ${
+        step.duration ? `${step.duration} 分钟` : "—"
+      } | ${stepResourcesCell(step)} | ${markdownCell(step.goalRefs.join("、"))} | ${
+        stepListCell(step.teacherMoves) || "—"
+      } | ${stepListCell(step.studentTasks) || "—"} | ${
+        stepListCell(step.observationFocus) || "—"
+      } | ${stepListCell(step.evidencePlan) || "—"} |`,
+    );
   }
+  lines.push("");
   return lines;
 }
 
@@ -775,9 +886,32 @@ function renderActivityNote(meta: ActivityMeta): string {
           if (resource.url) lines.push(`        url: ${yamlValue(resource.url)}`);
         }
       }
+      for (const [key, values] of [
+        ["teacherMoves", step.teacherMoves],
+        ["studentTasks", step.studentTasks],
+        ["observationFocus", step.observationFocus],
+        ["evidencePlan", step.evidencePlan],
+      ] as Array<[string, string[] | undefined]>) {
+        if (!values?.length) continue;
+        lines.push(`    ${key}:`);
+        for (const value of values) lines.push(`      - ${yamlValue(value)}`);
+      }
     }
   }
   if (meta.steps_status === "needs_review") lines.push('steps_status: "needs_review"');
+  if (meta.design) {
+    lines.push("design:");
+    for (const [key, values] of [
+      ["materials", meta.design.materials],
+      ["differentiation", meta.design.differentiation],
+      ["risks", meta.design.risks],
+      ["flow", meta.design.flow],
+    ] as Array<[string, string[] | undefined]>) {
+      if (!values?.length) continue;
+      lines.push(`  ${key}:`);
+      for (const value of values) lines.push(`    - ${yamlValue(value)}`);
+    }
+  }
   lines.push(`framework: ${yamlValue(meta.framework)}`);
   lines.push("framework_refs:");
   for (const ref of meta.framework_refs ?? []) {
@@ -795,11 +929,11 @@ function renderActivityNote(meta: ActivityMeta): string {
   lines.push(`status: ${yamlValue(meta.status)}`);
   lines.push("---");
   lines.push("");
-  lines.push(`# ${meta.title}`);
+  lines.push(`# ${meta.sequence ? `${actionNo(meta.sequence)} ` : ""}${meta.title}`);
   lines.push("");
   const timeLabel = [meta.date, meta.start_time, meta.end_time].filter(Boolean).join(" ");
   if (meta.series) {
-    lines.push(`> 项目：${meta.series}${meta.sequence ? ` · 第 ${meta.sequence} 次` : ""}`);
+    lines.push(`> 项目：${meta.series}${meta.sequence ? ` · ${actionNo(meta.sequence)}` : ""}`);
     if (meta.groups.length) lines.push(`> 小组：${meta.groups.join("、")}`);
     lines.push(`> 时间：${timeLabel}`);
     lines.push("");
@@ -807,19 +941,19 @@ function renderActivityNote(meta: ActivityMeta): string {
     lines.push(`> 时间：${timeLabel}`);
     lines.push("");
   }
-  lines.push("## 教学目标");
+  lines.push("## 行动目标");
   lines.push("");
-  if (meta.goals.length) {
-    for (const goal of meta.goals) lines.push(`- ${goal}`);
-  } else {
-    lines.push("（导师补充：本次行动希望孩子发展什么？）");
-  }
+  lines.push(...targetTableLines(meta.targets ?? [], "action", meta.goals));
+  lines.push("");
+  lines.push("## 行动整体设计");
+  lines.push("");
+  const designLines: string[] = [];
+  if (meta.design?.materials?.length) designLines.push(`- 材料/场地：${meta.design.materials.join("、")}`);
+  if (meta.design?.differentiation?.length) designLines.push(`- 差异化支持：${meta.design.differentiation.join("、")}`);
+  if (meta.design?.risks?.length) designLines.push(`- 风险与替代：${meta.design.risks.join("、")}`);
+  lines.push(...(designLines.length ? designLines : ["（可选：记录本次行动的整体材料、差异化支持和风险。）"]));
   lines.push("");
   lines.push(...renderStepSectionLines(meta.steps ?? []));
-  lines.push("## 行动流程补充");
-  lines.push("");
-  lines.push("（可选：其他流程说明、分组或注意事项。）");
-  lines.push("");
   lines.push("## 观察记录");
   lines.push("");
   lines.push("（导师复盘、学习故事可以写在这里，也可以写成 md 放进 观察/ 目录。）");
@@ -835,6 +969,80 @@ function renderActivityNote(meta: ActivityMeta): string {
   return lines.join("\n");
 }
 
+export async function renameActivityForSequence(
+  app: App,
+  settings: AssessmentSettings,
+  record: ActivityRecord,
+  nextSequence: number,
+): Promise<ActivityRecord> {
+  const sequence = Math.max(1, Math.round(nextSequence));
+  const parent = parentOf(record.folder);
+  const targetFolder = `${parent}/${activityFolderName(sequence, record.meta.title)}`;
+  if (normalizePath(targetFolder) !== normalizePath(record.folder)) {
+    const folder = app.vault.getAbstractFileByPath(normalizePath(record.folder));
+    if (!(folder instanceof TFolder)) return record;
+    if (app.vault.getAbstractFileByPath(normalizePath(targetFolder))) {
+      throw new Error(`目标行动文件夹已存在：${targetFolder}`);
+    }
+    await app.fileManager.renameFile(folder, normalizePath(targetFolder));
+  }
+
+  let notePath = await findEntityNote(app, targetFolder, "action");
+  if (notePath) {
+    const desired = `${actionFileBase(sequence, record.meta.title)}.md`;
+    const current = notePath.split("/").pop() ?? "";
+    if (current !== desired) {
+      const file = app.vault.getAbstractFileByPath(normalizePath(notePath));
+      if (file instanceof TFile) {
+        await app.fileManager.renameFile(file, normalizePath(`${targetFolder}/${desired}`));
+        notePath = `${targetFolder}/${desired}`;
+      }
+    }
+    const markdown = await readText(app, notePath);
+    const { frontmatter, body } = splitFrontmatter(markdown);
+    const nextFrontmatter = /^sequence:\s*.*$/m.test(frontmatter)
+      ? frontmatter.replace(/^sequence:\s*.*$/m, `sequence: ${sequence}`)
+      : `${frontmatter.trimEnd()}\nsequence: ${sequence}`;
+    const nextBody = body.replace(/^#\s+.*$/m, `# ${actionNo(sequence)} ${record.meta.title}`);
+    await writeText(app, notePath, `---\n${nextFrontmatter}\n---\n${nextBody}`);
+  }
+
+  return (await readActivity(app, targetFolder)) ?? record;
+}
+
+export async function normalizeActionNumbers(
+  app: App,
+  settings: AssessmentSettings,
+  seriesTitle?: string,
+): Promise<number> {
+  const activities = (await listActivities(app, settings)).filter(
+    (activity) => !seriesTitle || activity.meta.series === seriesTitle,
+  );
+  const groups = new Map<string, ActivityRecord[]>();
+  for (const activity of activities) {
+    const key = activity.meta.series || "__unassigned__";
+    const list = groups.get(key) ?? [];
+    list.push(activity);
+    groups.set(key, list);
+  }
+  let changed = 0;
+  for (const list of groups.values()) {
+    list.sort((a, b) => {
+      const aSequence = a.meta.sequence ?? Number.MAX_SAFE_INTEGER;
+      const bSequence = b.meta.sequence ?? Number.MAX_SAFE_INTEGER;
+      return aSequence - bSequence || (a.meta.date || "").localeCompare(b.meta.date || "");
+    });
+    for (const [index, activity] of list.entries()) {
+      if (activity.meta.sequence === index + 1 && /^No\.\d+_/.test(activity.folder.split("/").pop() ?? "")) {
+        continue;
+      }
+      await renameActivityForSequence(app, settings, activity, index + 1);
+      changed++;
+    }
+  }
+  return changed;
+}
+
 export async function createActivity(
   app: App,
   settings: AssessmentSettings,
@@ -844,11 +1052,26 @@ export async function createActivity(
   const unassigned = !requestedSeries || requestedSeries === "暂不归属";
   const seriesRecord = unassigned ? null : await ensureSeriesFolder(app, settings, requestedSeries);
   const actionRoot = unassigned
-    ? `${seriesRoot(settings)}/暂不归属/行动`
+    ? `${seriesRoot(settings)}/暂不归属/${ACTIONS_SUBFOLDER}`
     : seriesActionsFolder(seriesRecord!.folder);
   await ensureFolder(app, actionRoot);
   const date = input.date || todayISO();
-  const base = activityFolderName(date, input.title);
+  const requestedSequence = Number(input.sequence);
+  let sequence = Number.isFinite(requestedSequence) && requestedSequence > 0
+    ? Math.round(requestedSequence)
+    : 0;
+  let maxSequence = 0;
+  const usedSequences = new Set<number>();
+  for (const existingFolder of await listFolders(app, actionRoot)) {
+    const match = /^No\.(\d+)_/.exec(existingFolder.split("/").pop() ?? "");
+    if (match) {
+      const value = Number(match[1]);
+      maxSequence = Math.max(maxSequence, value);
+      usedSequences.add(value);
+    }
+  }
+  if (!sequence || usedSequences.has(sequence)) sequence = maxSequence + 1;
+  const base = activityFolderName(sequence, input.title);
   const folder = await uniqueFolder(app, actionRoot, base);
   for (const sub of Object.values(SUBFOLDERS)) {
     await ensureFolder(app, `${folder}/${sub}`);
@@ -863,7 +1086,6 @@ export async function createActivity(
   const participants = unique([...parseParticipants(input.participantsText), ...groupMembers]);
   const goals = parseGoals(input.goalsText);
   const type: ActivityType = normalizeActivityType(input.type);
-  const sequenceRaw = Number(input.sequence);
   const meta: ActivityMeta = {
     action_id: `act_${date.replace(/\D/g, "")}_${Math.random().toString(36).slice(2, 8)}`,
     title: input.title.trim() || "未命名行动",
@@ -875,6 +1097,7 @@ export async function createActivity(
     participants,
     goals,
     steps: normalizeActionSteps(input.steps),
+    design: input.design,
     steps_status: "ready",
     framework: seriesRecord?.meta.framework_refs?.[0]?.id || resolveFrameworkPath(settings),
     framework_refs: (() => {
@@ -902,12 +1125,16 @@ export async function createActivity(
     status: input.status?.trim() || "收集中",
     series: seriesRecord?.meta.title ?? "",
     series_id: seriesRecord?.meta.series_id ?? "",
-    sequence: Number.isFinite(sequenceRaw) && sequenceRaw > 0 ? Math.round(sequenceRaw) : null,
+    sequence,
     groups,
     getnote_ids: [],
   };
 
-  const noteName = await uniqueEntityNoteName(app, meta.title, seriesRecord?.meta.title ?? "暂不归属");
+  const noteName = await uniqueEntityNoteName(
+    app,
+    actionFileBase(sequence, meta.title),
+    seriesRecord?.meta.title ?? "暂不归属",
+  );
   const notePath = `${folder}/${noteName}.md`;
   await writeText(app, notePath, renderActivityNote(meta));
   for (const name of participants) {
@@ -1241,7 +1468,19 @@ async function writeInfoOverview(
 }
 
 export async function syncAllRelations(app: App, settings: AssessmentSettings): Promise<void> {
-  const activities = await listActivities(app, settings);
+  let activities = await listActivities(app, settings);
+  for (const activity of [...activities]) {
+    if (!activity.meta.sequence) continue;
+    const expected = activityFolderName(activity.meta.sequence, activity.meta.title);
+    if (activity.folder.split("/").pop() !== expected) {
+      try {
+        await renameActivityForSequence(app, settings, activity, activity.meta.sequence);
+      } catch {
+        /* Keep syncing even if a folder name cannot be normalized. */
+      }
+    }
+  }
+  activities = await listActivities(app, settings);
   const seriesList = await listSeriesRecords(app, settings);
   const frameworkIndex = await frameworkLinkIndex(app, settings);
   const groupList = await listGroups(app, settings);
@@ -1327,9 +1566,10 @@ export async function syncAllRelations(app: App, settings: AssessmentSettings): 
         relatedActions.some((activity) => activity.meta.groups.includes(group.meta.name)),
     );
     const relatedStudents = unique(relatedActions.flatMap((activity) => activity.meta.participants));
+    const projectMarkdown = await readText(app, series.notePath);
+    await writeText(app, series.notePath, upsertProjectActionList(projectMarkdown, projectActionListLines(series.meta, activities)));
     const lines = ["## 关联", ""];
     if (relatedGroups.length) lines.push(`- 小组：${relatedGroups.map((group) => groupLink(group.meta.name)).join("、")}`);
-    if (relatedActions.length) lines.push(`- 行动：${relatedActions.map(actionLink).join("、")}`);
     if (relatedStudents.length) lines.push(`- 学员：${relatedStudents.map(studentLink).join("、")}`);
     lines.push(`- 框架：${frameworkLinks(series.meta.framework_refs)}`);
     await upsertLinkBlock(app, series.notePath, lines.join("\n"));

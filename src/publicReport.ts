@@ -152,6 +152,35 @@ export class PublicReportModal extends Modal {
       .setName("监护人公开授权")
       .setDesc("必须由团队/导师确认已取得授权。没有授权不能发布。")
       .addToggle((toggle) => toggle.setValue(false).onChange((value) => (this.consent = value)));
+    const sections = (this.draft.snapshot.sections ?? []) as Array<{
+      images?: Array<{ src?: string; alt?: string; publicVisible?: boolean }>;
+    }>;
+    const images = sections.flatMap((section) => section.images ?? []).filter((image) => image.src);
+    if (images.length) {
+      contentEl.createEl("h3", { text: "公开图片审核" });
+      contentEl.createEl("p", {
+        cls: "setting-item-description",
+        text: "取消勾选后，图片仍作为评估证据保留，但公开页显示“由于隐私，照片暂不显示”。",
+      });
+      for (const image of images) {
+        const row = contentEl.createDiv({ cls: "la-public-image-review" });
+        const preview = row.createEl("img");
+        preview.src = image.src ?? "";
+        preview.style.width = "80px";
+        preview.style.height = "60px";
+        preview.style.objectFit = "cover";
+        preview.style.marginRight = "10px";
+        const label = row.createEl("label");
+        const checkbox = label.createEl("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = image.publicVisible !== false;
+        checkbox.onchange = () => {
+          image.publicVisible = checkbox.checked;
+        };
+        label.createSpan({ text: `允许公开：${image.alt || "照片"}` });
+      }
+    }
+
     new Setting(contentEl)
       .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
       .addButton((button) =>
@@ -269,15 +298,15 @@ export async function prepareActionProcessPublicReport(
   const mentorBody = mentorIndex >= 0
     ? markdown.slice(mentorIndex).replace(/^##\s+导师反馈/, "").split(/\r?\n---\r?\n/)[0].trim().slice(0, 3000)
     : "";
-  const publicSections: Array<{ title: string; body: string; items: string[]; images: Array<{ src: string; alt: string }> }> = [];
+  const publicSections: Array<{ title: string; body: string; items: string[]; images: Array<{ src: string; alt: string; publicVisible: boolean }> }> = [];
   let imageCount = 0;
   for (const section of sections) {
-    const encoded: Array<{ src: string; alt: string }> = [];
+    const encoded: Array<{ src: string; alt: string; publicVisible: boolean }> = [];
     for (const path of section.images) {
       if (imageCount >= 8) break;
       const src = await imageToDataUrl(app, path);
       if (!src) continue;
-      encoded.push({ src, alt: path.split("/").pop() ?? "行动照片" });
+      encoded.push({ src, alt: path.split("/").pop() ?? "行动照片", publicVisible: true });
       imageCount += 1;
     }
     publicSections.push({
