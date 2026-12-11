@@ -31,7 +31,13 @@ The plugin organizes learning as **project/course → action/lesson → step**. 
 
 ### Community plugins
 
-If the plugin is available in the Obsidian community browser, open:
+The plugin is listed in the Obsidian community directory:
+
+```text
+https://community.obsidian.md/plugins/literacy-assessment
+```
+
+Open:
 
 ```text
 Settings → Community plugins → Browse
