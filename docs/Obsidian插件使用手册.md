@@ -118,7 +118,7 @@ Obsidian 的主界面分为四个区域：
 如果看不到：
 
 1. 打开 Obsidian 设置；
-2. 进入「外观」（Appearance）；
+2. 进入「界面」（Appearance）；
 3. 找到「显示功能区 / Show ribbon」并开启。
 
 也可以打开命令面板：
