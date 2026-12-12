@@ -8,7 +8,7 @@ import type {
   LevelDecision,
   FrameworkRef,
 } from "./types";
-import { sanitizeName, nowISO } from "./core";
+import { sanitizeName, nowISO, studentRoot } from "./core";
 import {
   createStudentProfile,
   ensureFolder,
@@ -59,7 +59,7 @@ export interface ProfileData {
 }
 
 export function profileFolder(settings: AssessmentSettings, student: string): string {
-  return `${settings.dataRoot}/03_学员/${sanitizeName(student)}`;
+  return `${studentRoot(settings)}/${sanitizeName(student)}`;
 }
 
 export function profileJsonPath(settings: AssessmentSettings, student: string): string {

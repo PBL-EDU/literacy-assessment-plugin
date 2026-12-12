@@ -1335,7 +1335,7 @@ export class NewStudentModal extends Modal {
     const { contentEl } = this;
     new Setting(contentEl)
       .setName("同学姓名")
-      .setDesc("会在 03_学员/ 下创建同学卡片；之后可补个性化目标")
+      .setDesc("会在 03_学员信息/ 下创建同学卡片；之后可补个性化目标")
       .addText((text) =>
         text.setPlaceholder("例如：张三").onChange((value) => {
           this.name = value;

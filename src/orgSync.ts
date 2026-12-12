@@ -104,11 +104,20 @@ export async function syncOrganizationData(
   // Apply server-side entities that do not exist locally yet. Existing local
   // records win in v2.3; field-level merge is a later phase.
   for (const change of pulled.changes) {
-    settings.syncRevisions![`${change.entityType}:${change.entityId}`] = change.revision;
+    const revisionKey = `${change.entityType}:${change.entityId}`;
+    const priorRevision = settings.syncRevisions![revisionKey] ?? 0;
+    settings.syncRevisions![revisionKey] = change.revision;
     if (change.deleted || !change.payload || typeof change.payload !== "object") continue;
     const payload = change.payload as Record<string, unknown>;
+    const remoteChanged = priorRevision > 0 && change.revision > priorRevision;
     if (change.entityType === "project") {
-      if (series.some((item) => item.meta.series_id === change.entityId)) continue;
+      const existingProject = series.find((item) => item.meta.series_id === change.entityId);
+      if (existingProject && remoteChanged && typeof payload.markdown === "string") {
+        await backupBeforeServerUpdate(app, existingProject.notePath);
+        await writeText(app, existingProject.notePath, payload.markdown);
+        continue;
+      }
+      if (existingProject) continue;
       const created = await createSeries(app, settings, {
         title: String(payload.title ?? "未命名项目"),
         type: (String(payload.type ?? "项目") as "项目" | "课程" | "其他"),
@@ -121,7 +130,13 @@ export async function syncOrganizationData(
       await patchFrontmatter(app, created.notePath, { series_id: change.entityId });
       series.push({ ...created, meta: { ...created.meta, series_id: change.entityId } });
     } else if (change.entityType === "action") {
-      if (activities.some((item) => item.meta.action_id === change.entityId)) continue;
+      const existingAction = activities.find((item) => item.meta.action_id === change.entityId);
+      if (existingAction && remoteChanged && typeof payload.markdown === "string") {
+        await backupBeforeServerUpdate(app, existingAction.notePath);
+        await writeText(app, existingAction.notePath, payload.markdown);
+        continue;
+      }
+      if (existingAction) continue;
       const project = series.find((item) => item.meta.series_id === String(payload.series_id ?? ""));
       const created = await createActivity(app, settings, {
         title: String(payload.title ?? "未命名行动"),
@@ -144,7 +159,18 @@ export async function syncOrganizationData(
       await patchFrontmatter(app, created.notePath, { action_id: change.entityId });
       activities.push({ ...created, meta: { ...created.meta, action_id: change.entityId } });
     } else if (change.entityType === "group") {
-      if (groups.some((item) => item.meta.group_id === change.entityId)) continue;
+      const existingGroup = groups.find((item) => item.meta.group_id === change.entityId);
+      if (existingGroup) {
+        if (remoteChanged) {
+          await patchFrontmatter(app, existingGroup.notePath, {
+            name: String(payload.name ?? existingGroup.meta.name),
+            mentor: String(payload.mentor ?? existingGroup.meta.mentor),
+            series: String(payload.series ?? existingGroup.meta.series),
+            description: String(payload.description ?? existingGroup.meta.description),
+          });
+        }
+        continue;
+      }
       const created = await createGroup(app, settings, {
         name: String(payload.name ?? "未命名小组"),
         mentor: String(payload.mentor ?? ""),
@@ -336,4 +362,12 @@ async function patchFrontmatter(app: App, path: string, values: Record<string, s
     const data = frontmatter as Record<string, unknown>;
     Object.assign(data, values);
   });
+}
+
+
+async function backupBeforeServerUpdate(app: App, notePath: string): Promise<void> {
+  const markdown = await readText(app, notePath);
+  if (!markdown) return;
+  const backup = notePath.replace(/\.md$/i, `.冲突备份-${Date.now()}.md`);
+  await writeText(app, backup, markdown);
 }
