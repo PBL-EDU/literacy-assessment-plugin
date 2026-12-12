@@ -2,7 +2,7 @@
 
 A local-first Obsidian plugin for literacy teaching, action records, and growth reports in project-based learning.
 
-Current release: **2.3.2**.
+Current release: **2.3.3**.
 
 The plugin organizes learning as **project/course → action/lesson → step**. Teachers collect classroom material, observations, and recordings in the vault, use AI to organize them, and generate parent-facing action process records plus internal project, student, and term reports.
 
@@ -171,7 +171,7 @@ Released under the **GNU Affero General Public License v3.0 (AGPL-3.0-only)**. Y
 
 **素养教师工作台**是一个本地优先的 Obsidian 插件，面向项目式学习中的素养教学、行动过程记录和成长报告。
 
-当前版本：**2.3.2**。
+当前版本：**2.3.3**。
 
 它按「项目/课程 → 行动/课时 → 步骤」组织教学，把课堂素材、观察、录音和报告保存在本地库中；教师可以调用自己配置的 DeepSeek API 完成短音频转写、OCR、图像说明和记录整理，也可以用得到大脑 OpenAPI 同步录音卡/录音台。
 

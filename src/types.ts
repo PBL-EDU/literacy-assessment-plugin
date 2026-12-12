@@ -191,6 +191,7 @@ export interface AssessmentSettings {
   orgSyncCursor: number;
   syncRevisions: Record<string, number>;
   syncReportIds: Record<string, string>;
+  collapsedProjects: string[];
 }
 
 export const DEFAULT_SETTINGS: AssessmentSettings = {
@@ -241,6 +242,7 @@ export const DEFAULT_SETTINGS: AssessmentSettings = {
   orgSyncCursor: 0,
   syncRevisions: {},
   syncReportIds: {},
+  collapsedProjects: [],
   orgTeamName: "",
   orgMemberId: "",
 };

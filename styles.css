@@ -670,3 +670,7 @@ body .tree-item-self[data-path*="_组织"] { display: none; }
   object-fit: cover;
   margin-right: 10px;
 }
+
+.la-project-body.la-collapsed { display: none; }
+.la-project-toggle { width: 14px; color: var(--text-muted); cursor: pointer; flex: 0 0 14px; }
+.la-project-title-box { cursor: pointer; }

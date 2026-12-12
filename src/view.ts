@@ -1,6 +1,7 @@
 /**
  * 右侧栏：待办行动（按项目分组）+ 操作流程。
  */
+import { actionNo } from "./core";
 import { ItemView, WorkspaceLeaf } from "obsidian";
 import type { ActivityRecord, ArtifactKind } from "./types";
 import { SUBFOLDERS } from "./types";
@@ -147,12 +148,24 @@ export class LiteracyView extends ItemView {
     const header = section.createDiv({ cls: "la-project-header" });
     const titleBox = header.createDiv({ cls: "la-project-title-box" });
     const indexLabel = projectName === "暂不归属" ? "—" : String(projectIndex).padStart(2, "0");
+    const collapsed = (this.plugin.settings.collapsedProjects ?? []).includes(projectName);
+    const toggle = titleBox.createDiv({ cls: "la-project-toggle", text: collapsed ? "▸" : "▾" });
     titleBox.createDiv({ cls: "la-project-index", text: indexLabel });
     titleBox.createDiv({ cls: "la-project-title", text: projectName });
     titleBox.createDiv({
       cls: "la-project-meta",
       text: `${activities.length} 个进行中的行动`,
     });
+    titleBox.onclick = () => {
+      const list = this.plugin.settings.collapsedProjects ?? [];
+      const next = list.includes(projectName)
+        ? list.filter((name) => name !== projectName)
+        : [...list, projectName];
+      this.plugin.settings.collapsedProjects = next;
+      toggle.setText(next.includes(projectName) ? "▸" : "▾");
+      body.toggleClass("la-collapsed", next.includes(projectName));
+      void this.plugin.saveSettings();
+    };
 
     if (projectName !== "暂不归属") {
       const report = header.createEl("button", { cls: "la-btn", text: "项目报告" });
@@ -162,6 +175,7 @@ export class LiteracyView extends ItemView {
     }
 
     const body = section.createDiv({ cls: "la-project-body" });
+    if (collapsed) body.addClass("la-collapsed");
     for (const [index, activity] of activities.entries()) {
       await this.renderAction(body, activity, `${indexLabel}.${index + 1}`);
     }
@@ -170,7 +184,10 @@ export class LiteracyView extends ItemView {
   private async renderAction(container: HTMLElement, activity: ActivityRecord, sequence: string): Promise<void> {
     const card = container.createDiv({ cls: "la-card la-action-card" });
     card.createDiv({ cls: "la-action-seq", text: sequence });
-    const title = card.createDiv({ cls: "la-card-title", text: activity.meta.title });
+    const no = activity.meta.sequence
+      ? actionNo(activity.meta.sequence)
+      : `No.${String(Number(sequence.split(".").pop()) || 1).padStart(2, "0")}`;
+    const title = card.createDiv({ cls: "la-card-title", text: `${no} ${activity.meta.title}` });
     title.onclick = () => void this.plugin.openActivity(activity);
 
     card.createDiv({
