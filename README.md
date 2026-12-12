@@ -143,9 +143,10 @@ The whole data folder is the source of truth. Back up the vault, especially `素
 
 ## Documentation
 
-- [Obsidian 插件使用手册（插件端）](docs/Obsidian插件使用手册.md)
-- [完整使用指南（含部署方内容）](docs/使用指南.md)
-- [Release notes v2.3.0](docs/release-notes-v2.3.0.md)
+- [文档索引](docs/INDEX.md)
+- [使用指南（当前版本）](docs/使用指南.md)
+- [Obsidian 插件使用手册（历史版）](docs/Obsidian插件使用手册.md)
+- [Release notes v2.3.5](docs/release-notes-v2.3.5.md)
 - [Architecture notes](docs/架构说明.md)
 - [Compatibility matrix](docs/兼容性矩阵.md)
 - [Private deployment](docs/私有化部署手册.md)
