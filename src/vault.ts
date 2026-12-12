@@ -272,6 +272,9 @@ async function moveOrMergeFolder(app: App, oldPath: string, newPath: string): Pr
       await moveOrMergeFolder(app, child.path, childTarget);
     }
   }
+  if (source.children.length === 0) {
+    await app.vault.delete(source).catch(() => undefined);
+  }
 }
 
 /** Rename the 1.x root/action folders to the 2.x names, preserving links where Obsidian can update them. */
