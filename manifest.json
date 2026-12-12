@@ -1,7 +1,7 @@
 {
   "id": "literacy-assessment",
   "name": "Literacy Teacher Workbench",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "minAppVersion": "1.13.0",
   "description": "Local-first literacy assessment workbench with DeepSeek official OCR, vision and short ASR; generate evidence-linked reports and redacted public versions.",
   "author": "denghao",

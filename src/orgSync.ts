@@ -28,13 +28,16 @@ async function reportPayload(app: App, path: string, title: string, markdown: st
   let imageBytes = 0;
   const matches = [...markdown.matchAll(/!\[\[([^\]]+)\]\]/g)];
   for (const match of matches.slice(0, 8)) {
-    const imagePath = normalizePath((match[1] ?? "").split("|")[0]?.trim() ?? "");
+    const imageLink = (match[1] ?? "").split("|")[0]?.trim() ?? "";
+    if (!imageLink) continue;
+    const resolved = app.metadataCache.getFirstLinkpathDest(imageLink, path);
+    const imagePath = resolved?.path ?? normalizePath(imageLink);
     if (!imagePath) continue;
-    const file = app.vault.getAbstractFileByPath(imagePath);
+    const file = resolved ?? app.vault.getAbstractFileByPath(imagePath);
     if (!file) continue;
     try {
       const data = Buffer.from(await app.vault.adapter.readBinary(imagePath));
-      if (data.length > 6 * 1024 * 1024 || imageBytes + data.length > 5 * 1024 * 1024) continue;
+      if (data.length > 2 * 1024 * 1024 || imageBytes + data.length > 2 * 1024 * 1024) continue;
       imageBytes += data.length;
       const ext = imagePath.split(".").pop()?.toLowerCase() ?? "png";
       images.push({
@@ -48,7 +51,31 @@ async function reportPayload(app: App, path: string, title: string, markdown: st
       /* ignore unreadable image */
     }
   }
-  return { path, title: title.slice(0, 200), markdown: markdown.slice(0, 6_000_000), images };
+  for (const match of [...markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].slice(0, 8)) {
+    const imageLink = decodeURI((match[1] ?? "").trim());
+    if (!imageLink || /^(https?:)?\/\//i.test(imageLink) || imageLink.startsWith("data:")) continue;
+    const resolved = app.metadataCache.getFirstLinkpathDest(imageLink, path);
+    const imagePath = resolved?.path ?? normalizePath(imageLink);
+    const file = resolved ?? app.vault.getAbstractFileByPath(imagePath);
+    if (!file) continue;
+    try {
+      const data = Buffer.from(await app.vault.adapter.readBinary(imagePath));
+      if (data.length > 2 * 1024 * 1024 || imageBytes + data.length > 2 * 1024 * 1024) continue;
+      imageBytes += data.length;
+      const ext = imagePath.split(".").pop()?.toLowerCase() ?? "png";
+      images.push({
+        name: imagePath.split("/").pop() ?? "image",
+        mime: ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`,
+        data: data.toString("base64"),
+        evidenceValid: true,
+        publicVisible: false,
+      });
+    } catch {
+      /* ignore unreadable image */
+    }
+  }
+
+  return { path, title: title.slice(0, 200), markdown: markdown.slice(0, 3_000_000), images };
 }
 
 export async function syncOrganizationData(
@@ -92,6 +119,7 @@ export async function syncOrganizationData(
         targets: Array.isArray(payload.targets) ? payload.targets as never : [],
       });
       await patchFrontmatter(app, created.notePath, { series_id: change.entityId });
+      series.push({ ...created, meta: { ...created.meta, series_id: change.entityId } });
     } else if (change.entityType === "action") {
       if (activities.some((item) => item.meta.action_id === change.entityId)) continue;
       const project = series.find((item) => item.meta.series_id === String(payload.series_id ?? ""));
@@ -114,6 +142,7 @@ export async function syncOrganizationData(
         student_targets: (payload.student_targets && typeof payload.student_targets === "object" ? payload.student_targets : {}) as never,
       });
       await patchFrontmatter(app, created.notePath, { action_id: change.entityId });
+      activities.push({ ...created, meta: { ...created.meta, action_id: change.entityId } });
     } else if (change.entityType === "group") {
       if (groups.some((item) => item.meta.group_id === change.entityId)) continue;
       const created = await createGroup(app, settings, {
@@ -124,6 +153,7 @@ export async function syncOrganizationData(
         description: String(payload.description ?? ""),
       });
       await patchFrontmatter(app, created.notePath, { group_id: change.entityId });
+      groups.push({ ...created, meta: { ...created.meta, group_id: change.entityId } });
     }
   }
   [series, activities, groups] = await Promise.all([
