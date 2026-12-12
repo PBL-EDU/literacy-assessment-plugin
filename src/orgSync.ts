@@ -172,10 +172,12 @@ export async function syncOrganizationData(
   };
 
   for (const item of series) {
+    const projectMarkdown = await readText(app, item.notePath);
     register({
       entityType: "project",
       entityId: item.meta.series_id,
       payload: {
+        markdown: projectMarkdown.slice(0, 3_000_000),
         title: item.meta.title,
         type: item.meta.type,
         mentor: item.meta.mentor,
@@ -187,22 +189,27 @@ export async function syncOrganizationData(
         path: item.folder,
       },
     });
-    const markdown = await readText(app, item.notePath);
-    const input = section(markdown, "## 项目设计输入");
+    const input = section(projectMarkdown, "## 项目设计输入");
     if (input) {
       register({
         entityType: "design_input",
         entityId: `design:${item.meta.series_id}`,
-        payload: { project_id: item.meta.series_id, text: input.slice(0, 100_000) },
+        payload: {
+          project_id: item.meta.series_id,
+          source: "ai_project_design",
+          text: input.slice(0, 100_000),
+        },
       });
     }
   }
 
   for (const activity of activities) {
+    const actionMarkdown = await readText(app, activity.notePath);
     register({
       entityType: "action",
       entityId: activity.meta.action_id,
       payload: {
+        markdown: actionMarkdown.slice(0, 3_000_000),
         action_id: activity.meta.action_id,
         series_id: activity.meta.series_id,
         sequence: activity.meta.sequence,
