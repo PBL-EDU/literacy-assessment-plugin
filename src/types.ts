@@ -195,7 +195,7 @@ export interface AssessmentSettings {
 
 export const DEFAULT_SETTINGS: AssessmentSettings = {
   dataRoot: "白日梦行动",
-  frameworkPath: "白日梦行动/00_框架/素养框架.md",
+  frameworkPath: "白日梦行动/00_素养框架/素养框架.md",
 
   aiBaseUrl: "https://api.deepseek.com/v1",
   aiApiKey: "",

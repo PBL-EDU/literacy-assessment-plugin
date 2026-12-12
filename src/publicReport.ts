@@ -166,10 +166,7 @@ export class PublicReportModal extends Modal {
         const row = contentEl.createDiv({ cls: "la-public-image-review" });
         const preview = row.createEl("img");
         preview.src = image.src ?? "";
-        preview.style.width = "80px";
-        preview.style.height = "60px";
-        preview.style.objectFit = "cover";
-        preview.style.marginRight = "10px";
+        preview.addClass("la-public-image-preview");
         const label = row.createEl("label");
         const checkbox = label.createEl("input");
         checkbox.type = "checkbox";

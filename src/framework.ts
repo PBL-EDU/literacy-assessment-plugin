@@ -20,7 +20,7 @@ import { sanitizeName, splitFrontmatter, stemOf } from "./core";
 import { ensureFolder } from "./vault";
 import { orgActive, orgFrameworks, orgTeamFrameworks } from "./org";
 
-export const FRAMEWORK_FOLDER = "00_框架";
+export const FRAMEWORK_FOLDER = "00_素养框架";
 export const TENANT_FRAMEWORK_FOLDER = "_租户";
 export const TEAM_FRAMEWORK_FOLDER = "_团队";
 export const PERSONAL_FRAMEWORK_FOLDER = "_个人";

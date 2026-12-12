@@ -1427,16 +1427,6 @@ async function writeInfoOverview(
   }
   if (!projectNames.size) lines.push("- 暂无项目/课程。");
 
-  lines.push("", "## 行动/课时", "");
-  if (activities.length) {
-    for (const activity of activities) {
-      const label = `${activity.meta.title}${activity.meta.series ? ` · ${activity.meta.series}` : ""}${activity.meta.date ? ` · ${activity.meta.date}` : ""}`;
-      lines.push(`- ${overviewLink(activity.notePath, label)}`);
-    }
-  } else {
-    lines.push("- 暂无行动/课时。");
-  }
-
   lines.push("", "## 学员信息", "");
   if (studentNames.length) {
     for (const name of studentNames) {

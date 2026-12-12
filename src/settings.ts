@@ -43,12 +43,12 @@ export class LiteracySettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("数据根目录")
-      .setDesc("相对库根目录。默认 白日梦行动，下面会建 00_框架 / 01_项目 / 02_小组 / 03_学员 / 04_模板 / 05_导入 / 06_报告。")
+      .setDesc("相对库根目录。默认 白日梦行动，下面会建 00_素养框架 / 01_项目课程 / 02_学习小组 / 03_学员信息 / 04_报告模板 / 05_信息导入 / 06_学期报告。")
       .addText((text) =>
         text.setValue(settings.dataRoot).onChange(async (value) => {
           const next = value.trim() || DEFAULT_SETTINGS.dataRoot;
           if (!settings.frameworkPath.trim() || settings.frameworkPath === DEFAULT_SETTINGS.frameworkPath) {
-            settings.frameworkPath = `${next}/00_框架/素养框架.md`;
+            settings.frameworkPath = `${next}/00_素养框架/素养框架.md`;
           }
           settings.dataRoot = next;
           await this.plugin.saveSettings();
@@ -72,7 +72,7 @@ export class LiteracySettingTab extends PluginSettingTab {
     new Setting(containerEl).setName("素养框架库").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
-      text: "每个 .md 文件就是一份行为量表；项目可选择主框架和补充框架。组织框架使用签名 bundle，个人框架直接放在 00_框架/。",
+      text: "每个 .md 文件就是一份行为量表；项目可选择主框架和补充框架。组织框架使用签名 bundle，个人框架直接放在 00_素养框架/。",
     });
     const frameworkBox = containerEl.createDiv({ cls: "la-framework-list" });
     void this.renderFrameworkList(frameworkBox);
@@ -90,7 +90,7 @@ export class LiteracySettingTab extends PluginSettingTab {
       .setName("导入组织框架 bundle")
       .setDesc("把组织提供的 .json bundle 放进库内，填相对路径；会校验 hash 和 Ed25519 签名。个人用户不需要。")
       .addText((text) =>
-        text.setPlaceholder("00_框架/_组织/xxx/bundle.json").onChange((value) => {
+        text.setPlaceholder("00_素养框架/组织框架/xxx/bundle.json").onChange((value) => {
           bundlePath = value.trim();
         }),
       )
@@ -502,7 +502,7 @@ export class LiteracySettingTab extends PluginSettingTab {
     if (!frameworks.length) {
       container.createEl("p", {
         cls: "setting-item-description",
-        text: "还没有解析到框架。把一份带「目标 × level 表格」的 .md 放到 00_框架/。",
+        text: "还没有解析到框架。把一份带「目标 × level 表格」的 .md 放到 00_素养框架/。",
       });
     }
     for (const framework of frameworks) {
