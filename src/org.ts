@@ -663,3 +663,14 @@ export async function orgPushAssessments(assessments: Array<Record<string, unkno
   if (response.status >= 400) throw new OrgHttpError(response.status, response.text);
   return JSON.parse(response.text) as never;
 }
+
+
+export async function orgGetReport(id: string): Promise<{ id: string; status: string; current_version: number; markdown: string }> {
+  const data = (await orgGet(`/api/reports/${encodeURIComponent(id)}`)) as Record<string, unknown>;
+  return {
+    id: String(data.id ?? id),
+    status: String(data.status ?? "draft"),
+    current_version: Number(data.current_version ?? 1),
+    markdown: String(data.version_markdown ?? ""),
+  };
+}

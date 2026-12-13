@@ -3,7 +3,7 @@ import { normalizePath } from "obsidian";
 import { TFile } from "obsidian";
 import type { AssessmentSettings } from "./types";
 import { createActivity, createGroup, createSeries, findActionProcessReportPath, findStudentNote, listActivities, listGroups, listSeriesRecords, readText, walkFiles, writeText } from "./vault";
-import { orgListReports, orgPushAssessments, orgSyncPull, orgSyncPush, type OrgSyncChange } from "./org";
+import { orgGetReport, orgListReports, orgPushAssessments, orgSyncPull, orgSyncPush, type OrgSyncChange } from "./org";
 import { hashString, sanitizeName, studentRoot } from "./core";
 import { SUBFOLDERS } from "./types";
 
@@ -357,6 +357,15 @@ export async function syncOrganizationData(
     if (!path) continue;
     const file = app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) continue;
+    const existing = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const localVersion = Number(existing?.server_report_version ?? 0);
+    if (report.current_version > localVersion && (report.status === "submitted" || report.status === "approved")) {
+      const detail = await orgGetReport(report.id).catch(() => null);
+      if (detail?.markdown) {
+        await backupBeforeServerUpdate(app, path);
+        await writeText(app, path, detail.markdown);
+      }
+    }
     await app.fileManager.processFrontMatter(file, (frontmatter) => {
       const data = frontmatter as Record<string, unknown>;
       data.server_report_id = report.id;
