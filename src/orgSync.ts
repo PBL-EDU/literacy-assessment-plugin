@@ -3,8 +3,9 @@ import { normalizePath } from "obsidian";
 import { TFile } from "obsidian";
 import type { AssessmentSettings } from "./types";
 import { createActivity, createGroup, createSeries, findActionProcessReportPath, findStudentNote, listActivities, listGroups, listSeriesRecords, readText, walkFiles, writeText } from "./vault";
-import { orgListReports, orgSyncPull, orgSyncPush, type OrgSyncChange } from "./org";
+import { orgListReports, orgPushAssessments, orgSyncPull, orgSyncPush, type OrgSyncChange } from "./org";
 import { hashString, sanitizeName, studentRoot } from "./core";
+import { SUBFOLDERS } from "./types";
 
 export interface OrgSyncSummary {
   students: number;
@@ -12,6 +13,7 @@ export interface OrgSyncSummary {
   actions: number;
   groups: number;
   reports: number;
+  assessments: number;
   conflicts: number;
 }
 
@@ -86,7 +88,7 @@ export async function syncOrganizationData(
   if (!settings.orgRefreshToken) throw new Error("尚未加入组织，不能同步组织数据");
   if (!settings.syncRevisions) settings.syncRevisions = {};
   if (!settings.syncReportIds) settings.syncReportIds = {};
-  const summary: OrgSyncSummary = { students: 0, projects: 0, actions: 0, groups: 0, reports: 0, conflicts: 0 };
+  const summary: OrgSyncSummary = { students: 0, projects: 0, actions: 0, groups: 0, reports: 0, assessments: 0, conflicts: 0 };
 
   const pulled = await orgSyncPull(settings.orgSyncCursor ?? 0);
   for (const student of pulled.students) {
@@ -292,6 +294,36 @@ export async function syncOrganizationData(
         payload: { ...(await reportPayload(app, path, name, markdown)), report_type: "student", student_name: name },
       });
     }
+  }
+
+  const assessmentPayloads: Array<Record<string, unknown>> = [];
+  for (const activity of activities) {
+    const evidencePath = `${activity.folder}/${SUBFOLDERS.evidence}/证据.json`;
+    try {
+      const raw = JSON.parse(await readText(app, evidencePath)) as Record<string, unknown>;
+      const proposals = Array.isArray(raw.level_proposals) ? raw.level_proposals : [];
+      const summaries = new Map((Array.isArray(raw.students) ? raw.students : []).map((student: Record<string, unknown>) => [String(student.student ?? ""), String(student.summary ?? "")]));
+      for (const proposal of proposals.slice(0, 100)) {
+        const row = proposal as Record<string, unknown>;
+        const studentName = String(row.student ?? "");
+        if (!studentName) continue;
+        assessmentPayloads.push({
+          sourceId: `${activity.meta.action_id}:${studentName}:${String(row.goal_title ?? row.goal ?? "")}`,
+          studentName,
+          activityId: activity.meta.action_id,
+          frameworkId: String(row.framework_id ?? ""),
+          goalId: String(row.goal_title ?? row.goal ?? ""),
+          level: String(row.proposed_level ?? row.level ?? ""),
+          evidenceSummary: summaries.get(studentName) ?? "",
+        });
+      }
+    } catch {
+      /* no assessment evidence for this action */
+    }
+  }
+  if (assessmentPayloads.length) {
+    const pushedAssessments = await orgPushAssessments(assessmentPayloads);
+    if (pushedAssessments.accepted) summary.assessments = pushedAssessments.accepted;
   }
 
   for (const group of groups) {

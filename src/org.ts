@@ -652,3 +652,14 @@ export async function orgListReports(): Promise<Array<{ id: string; title: strin
     report_type: String(row.report_type ?? ""),
   }));
 }
+
+
+export async function orgPushAssessments(assessments: Array<Record<string, unknown>>): Promise<{ accepted: number }> {
+  const response = await authorizedRequest("/api/assessments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ assessments }),
+  });
+  if (response.status >= 400) throw new OrgHttpError(response.status, response.text);
+  return JSON.parse(response.text) as never;
+}
