@@ -640,3 +640,15 @@ export async function orgSetReportStatus(entityId: string, status: "submitted" |
   if (response.status >= 400) throw new OrgHttpError(response.status, response.text);
   return JSON.parse(response.text) as never;
 }
+
+
+export async function orgListReports(): Promise<Array<{ id: string; title: string; status: string; current_version: number; report_type: string }>> {
+  const data = (await orgGet("/api/reports")) as { reports?: Array<Record<string, unknown>> };
+  return (data.reports ?? []).map((row) => ({
+    id: String(row.id ?? ""),
+    title: String(row.title ?? ""),
+    status: String(row.status ?? "draft"),
+    current_version: Number(row.current_version ?? 1),
+    report_type: String(row.report_type ?? ""),
+  }));
+}

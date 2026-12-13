@@ -3,7 +3,7 @@ import { normalizePath } from "obsidian";
 import { TFile } from "obsidian";
 import type { AssessmentSettings } from "./types";
 import { createActivity, createGroup, createSeries, findActionProcessReportPath, findStudentNote, listActivities, listGroups, listSeriesRecords, readText, walkFiles, writeText } from "./vault";
-import { orgSyncPull, orgSyncPush, type OrgSyncChange } from "./org";
+import { orgListReports, orgSyncPull, orgSyncPush, type OrgSyncChange } from "./org";
 import { hashString, sanitizeName, studentRoot } from "./core";
 
 export interface OrgSyncSummary {
@@ -318,6 +318,19 @@ export async function syncOrganizationData(
     if (accepted.entityType === "action") summary.actions++;
     if (accepted.entityType === "group") summary.groups++;
     if (accepted.entityType === "report") summary.reports++;
+  }
+  const serverReports = await orgListReports().catch(() => []);
+  for (const report of serverReports) {
+    const path = Object.entries(settings.syncReportIds ?? {}).find(([, id]) => id === report.id)?.[0];
+    if (!path) continue;
+    const file = app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) continue;
+    await app.fileManager.processFrontMatter(file, (frontmatter) => {
+      const data = frontmatter as Record<string, unknown>;
+      data.server_report_id = report.id;
+      data.server_report_status = report.status;
+      data.server_report_version = report.current_version;
+    });
   }
   summary.conflicts = pushed.conflicts.length;
   if (pushed.conflicts.length) {
