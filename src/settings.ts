@@ -5,6 +5,7 @@ import { App, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } fr
 import type LiteracyAssessmentPlugin from "./main";
 import { DEFAULT_SETTINGS } from "./types";
 import { listFrameworks } from "./framework";
+import { AUTO_TEXT_MODEL, AUTO_VISION_MODEL } from "./modelPolicy";
 
 export class LiteracySettingTab extends PluginSettingTab {
   plugin: LiteracyAssessmentPlugin;
@@ -270,14 +271,48 @@ export class LiteracySettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("文本模型")
-      .setDesc("DeepSeek 推荐 deepseek-chat；看图模型在下面的「视觉模型」单独设置。")
-      .addText((text) =>
-        text.setValue(settings.aiModel).onChange(async (value) => {
-          settings.aiModel = value.trim();
-          await this.plugin.saveSettings();
-        }),
+      .setName("模型策略")
+      .setDesc("自动：文字任务使用文本默认模型，图像理解使用视觉默认模型；只有特殊网关或调试时才需要手动指定。")
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption("auto", "自动（推荐）")
+          .addOption("custom", "手动指定")
+          .setValue(settings.aiModelMode === "custom" ? "custom" : "auto")
+          .onChange(async (value) => {
+            settings.aiModelMode = value === "custom" ? "custom" : "auto";
+            await this.plugin.saveSettings();
+            renderModelSettings();
+          }),
       );
+    const modelSettingsEl = containerEl.createDiv();
+    const renderModelSettings = (): void => {
+      modelSettingsEl.empty();
+      if (settings.aiModelMode !== "custom") {
+        new Setting(modelSettingsEl)
+          .setName("当前自动模型")
+          .setDesc(`文字任务：${AUTO_TEXT_MODEL}；图像理解：${AUTO_VISION_MODEL}；OCR 与语音转写使用独立接口。`);
+        return;
+      }
+      new Setting(modelSettingsEl)
+        .setName("文本模型")
+        .setDesc(`留空时使用 ${AUTO_TEXT_MODEL}。`)
+        .addText((text) =>
+          text.setValue(settings.aiModel).onChange(async (value) => {
+            settings.aiModel = value.trim();
+            await this.plugin.saveSettings();
+          }),
+        );
+      new Setting(modelSettingsEl)
+        .setName("视觉模型")
+        .setDesc(`图像理解使用；留空时使用 ${AUTO_VISION_MODEL}。`)
+        .addText((text) =>
+          text.setValue(settings.visionModel).onChange(async (value) => {
+            settings.visionModel = value.trim();
+            await this.plugin.saveSettings();
+          }),
+        );
+    };
+    renderModelSettings();
 
     new Setting(containerEl)
       .setName("温度")

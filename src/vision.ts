@@ -3,6 +3,7 @@
  */
 import type { AssessmentSettings } from "./types";
 import { AiError, chat, type ChatContentPart } from "./ai";
+import { resolveVisionModel } from "./modelPolicy";
 import { buildImageMessages } from "./prompt";
 import { formatTimestamp } from "./core";
 
@@ -175,7 +176,7 @@ export async function describeVideoFrames(
     parts.push({ type: "text", text: `【${formatTimestamp(frame.time)}】` });
     parts.push({ type: "image_url", image_url: { url: frame.dataUrl } });
   }
-  const model = settings.visionModel.trim() || settings.aiModel;
+  const model = resolveVisionModel(settings);
   const raw = await chat(settings, [{ role: "user", content: parts }], {
     model,
     maxTokens: 1600,
@@ -202,7 +203,7 @@ export async function describeImage(
     { type: "text", text: user.content },
     { type: "image_url", image_url: { url: dataUrl } },
   ];
-  const model = settings.visionModel.trim() || settings.aiModel;
+  const model = resolveVisionModel(settings);
   const raw = await chat(
     settings,
     [

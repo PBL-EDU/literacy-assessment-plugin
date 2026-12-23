@@ -15,6 +15,7 @@ import {
 } from "./core";
 import { buildActivityMessages } from "./prompt";
 import { chatJson } from "./ai";
+import { resolveTextModel } from "./modelPolicy";
 import { renderActivityReport, renderEvidenceNote } from "./report";
 import { pathExists, readText, updateActivityStatus, walkFiles, writeText } from "./vault";
 import type { ProgressSink } from "./organize";
@@ -190,7 +191,7 @@ export async function assessActivity(
     photos,
   });
   const raw = await chatJson(settings, messages);
-  const assessment = normalizeActivityAssessment(raw, record.meta, settings.aiModel);
+    const assessment = normalizeActivityAssessment(raw, record.meta, resolveTextModel(settings));
   const photoSet = new Set(photos);
   for (const student of assessment.students) {
     for (const evidence of student.evidence) {

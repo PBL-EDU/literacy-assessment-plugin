@@ -6,6 +6,7 @@ import { requestUrl } from "obsidian";
 import type { AssessmentSettings, ChatMessage } from "./types";
 import { extractJson } from "./core";
 import { orgActive, orgChat, orgRequiresGateway } from "./org";
+import { resolveTextModel } from "./modelPolicy";
 
 export class AiError extends Error {
   status?: number;
@@ -104,7 +105,7 @@ export async function chat(
   if (!settings.aiApiKey) {
     throw new AiError("还没有配置 AI API Key：设置 → 素养评估 → AI 服务");
   }
-  const model = options.model ?? settings.aiModel;
+  const model = options.model ?? resolveTextModel(settings);
   if (!model) throw new AiError("还没有配置模型名称：设置 → 素养评估 → AI 服务");
 
   const payload: Record<string, unknown> = {

@@ -28,6 +28,7 @@ import {
 } from "./core";
 import { buildOverviewMessages, buildSeriesMessages, buildStageMessages } from "./prompt";
 import { chatJson } from "./ai";
+import { resolveTextModel } from "./modelPolicy";
 import { renderStageReport } from "./report";
 import {
   ensureFolder,
@@ -311,7 +312,7 @@ export async function generateProjectOverviewReport(
     "project_overview",
     projectName,
     periodLabel,
-    settings.aiModel,
+      resolveTextModel(settings),
     participants,
     activities.length,
   );
@@ -368,7 +369,7 @@ export async function generateTermOverviewReport(
     "term_overview",
     period,
     period,
-    settings.aiModel,
+      resolveTextModel(settings),
     participants,
     activities.length,
   );
@@ -434,7 +435,7 @@ export async function generateStageReport(
     activityTitles: activities.map((a) => `${a.meta.title}（${a.meta.date}）`),
   });
   const raw = await chatJson(settings, messages);
-  const assessment = normalizeStageAssessment(raw, student, label, settings.aiModel);
+        const assessment = normalizeStageAssessment(raw, student, label, resolveTextModel(settings));
   assessment.report_kind = "stage";
   assessment.report_title = "阶段性成长报告";
   assessment.framework_refs = frameworkMeta.refs;
@@ -508,7 +509,7 @@ export async function generateSeriesReport(
     actionTitles: activities.map((a) => `${a.meta.title}（${a.meta.date}）`),
   });
   const raw = await chatJson(settings, messages);
-  const assessment = normalizeStageAssessment(raw, student, label, settings.aiModel);
+        const assessment = normalizeStageAssessment(raw, student, label, resolveTextModel(settings));
   assessment.report_kind = "series";
   assessment.report_title = "项目成长报告";
   assessment.framework_refs = frameworkMeta.refs;

@@ -57,6 +57,7 @@ import {
   type ActivityFormOptions,
 } from "./modal";
 import { testConnection } from "./ai";
+import { resolveVisionModel } from "./modelPolicy";
 import { canOcrFile } from "./ocr";
 import { listFrameworks, syncOrganizationFrameworks as syncOrgFrameworks, syncTeamFrameworks } from "./framework";
 import { FrameworkDiagnosticsModal, frameworkDiagnostics, importFrameworkMarkdown } from "./frameworkLibrary";
@@ -271,6 +272,16 @@ export default class LiteracyAssessmentPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const data = (await this.loadData()) as Partial<AssessmentSettings> | null;
     this.settings = { ...DEFAULT_SETTINGS, ...(data ?? {}) };
+    // 旧配置没有模型策略字段：默认自动；只有用户曾手动改过非默认模型时才保留为手动模式。
+    if (!data?.aiModelMode) {
+      const customText = Boolean(data?.aiModel && data.aiModel !== DEFAULT_SETTINGS.aiModel);
+      const customVision = Boolean(
+        data?.visionModel
+        && data.visionModel !== DEFAULT_SETTINGS.visionModel
+        && data.visionModel !== "deepseek-chat",
+      );
+      this.settings.aiModelMode = customText || customVision ? "custom" : "auto";
+    }
     // 旧版本默认值 deepseek-chat 不能看图；升级后自动切到官方视觉模型。
     if (this.settings.visionModel === "deepseek-chat") {
       this.settings.visionModel = "deepseek-flash";
@@ -636,7 +647,7 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       if (!this.settings.visionEnabled) {
         new Notice(`图像理解已关闭，${needsVision.length} 张图片/视频画面会跳过。`, 8_000);
       } else {
-        const visionModel = (this.settings.visionModel || this.settings.aiModel).trim();
+        const visionModel = resolveVisionModel(this.settings);
         if (/deepseek-chat|deepseek-reasoner/i.test(visionModel)) {
           new Notice(
             `注意：当前视觉模型是 ${visionModel}，DeepSeek 文本模型通常不支持图片输入。图片/视频画面如果失败，请换成视觉模型，或关闭图像理解。`,

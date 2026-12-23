@@ -147,6 +147,7 @@ export interface AssessmentSettings {
   aiBaseUrl: string;
   aiApiKey: string;
   aiModel: string;
+  aiModelMode: "auto" | "custom";
   aiTemperature: number;
   aiMaxTokens: number;
   aiTimeoutMs: number;
@@ -201,6 +202,7 @@ export const DEFAULT_SETTINGS: AssessmentSettings = {
   aiBaseUrl: "https://api.deepseek.com/v1",
   aiApiKey: "",
   aiModel: "deepseek-chat",
+  aiModelMode: "auto",
   aiTemperature: 0.3,
   aiMaxTokens: 4096,
   aiTimeoutMs: 120_000,

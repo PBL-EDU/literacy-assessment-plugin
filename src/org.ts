@@ -7,6 +7,7 @@ import type { AssessmentSettings } from "./types";
 import { buildMultipart, errorText, postBuffer } from "./http";
 import { mimeForFile } from "./core";
 import type { ChatMessage } from "./types";
+import { resolveTextModel } from "./modelPolicy";
 
 export type OrgStatus = "none" | "active" | "offline" | "invalid";
 
@@ -480,7 +481,7 @@ export async function orgChat(
 ): Promise<string> {
   const settings = currentSettings;
   if (!settings) throw new Error("组织客户端未初始化");
-  const model = options.model ?? settings.aiModel;
+  const model = options.model ?? resolveTextModel(settings);
   const payload: Record<string, unknown> = {
     model,
     messages,
