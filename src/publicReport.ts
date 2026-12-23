@@ -1,10 +1,7 @@
-import { App, FuzzySuggestModal, Modal, Notice, Setting } from "obsidian";
+import { App, Modal, Notice, Setting } from "obsidian";
 import type { AssessmentSettings } from "./types";
-import { splitFrontmatter } from "./core";
-import { findActionProcessReportPath, listActivities, readText } from "./vault";
+import { findActionProcessReportPath, readText } from "./vault";
 import { imageToDataUrl } from "./publicMedia";
-import { isApproved, readReview } from "./review";
-import { readProfile } from "./profile";
 import { listStudents } from "./stage";
 import { getAliasMap } from "./external";
 import { orgCreatePublication, orgMyPublications, orgReviewPublication } from "./org";
@@ -20,11 +17,6 @@ interface PublicDraft {
   snapshot: Record<string, unknown>;
 }
 
-function firstHeading(body: string, fallback: string): string {
-  const match = /^#\s+(.+)$/m.exec(body);
-  return (match?.[1] ?? fallback).trim();
-}
-
 function firstParagraph(body: string): string {
   const lines = body.split(/\r?\n/);
   for (const line of lines) {
@@ -34,48 +26,6 @@ function firstParagraph(body: string): string {
     }
   }
   return "";
-}
-
-function buildSections(body: string): Array<{ title: string; body: string }> {
-  const sections: Array<{ title: string; body: string }> = [];
-  const matches = [...body.matchAll(/^##\s+(.+)$/gm)];
-  for (let i = 0; i < matches.length; i += 1) {
-    const title = (matches[i][1] ?? "").trim();
-    if (/审核|内部|证据|观察|学员|学生|参与者|反馈|风险|索引/.test(title)) continue;
-    if (!/项目|背景|概述|行动|过程|发现|成长|变化|复盘|下一步|结果|影响|计划|目标|进展|建议/.test(title)) continue;
-    const start = (matches[i].index ?? 0) + matches[i][0].length;
-    const end = i + 1 < matches.length ? matches[i + 1].index ?? body.length : body.length;
-    const content = body.slice(start, end).replace(/^#+\s+/gm, "").trim();
-    if (content) sections.push({ title, body: content.slice(0, 6000) });
-  }
-  return sections.slice(0, 12);
-}
-
-function parseDraft(markdown: string, path: string, settings: AssessmentSettings): PublicDraft {
-  const { frontmatter, body } = splitFrontmatter(markdown);
-  const fm = (key: string): string => {
-    const match = new RegExp(`^${key}\\s*:\\s*(.+)$`, "im").exec(frontmatter);
-    return match ? match[1].replace(/^["']|["']$/g, "").trim() : "";
-  };
-  const reportType = fm("type");
-  const type: "project" | "action" = reportType === "stage-report" || reportType === "overview-report" ? "project" : "action";
-  const title = fm("title") || firstHeading(body, path.split("/").pop()?.replace(/\.md$/, "") || "公开报告");
-  return {
-    title,
-    summary: firstParagraph(body).slice(0, 1000),
-    visibility: "public",
-    consent: false,
-    type,
-    sourceId: path,
-    sourceVersion: String(Date.now()),
-    snapshot: {
-      organization: settings.orgName,
-      projectName: fm("project") || fm("series"),
-      teamName: settings.orgTeamName,
-      summary: firstParagraph(body).slice(0, 1000),
-      sections: buildSections(body),
-    },
-  };
 }
 
 async function redactPublicSnapshot(
@@ -219,31 +169,8 @@ export class PublicReportModal extends Modal {
 }
 
 export async function preparePublicReport(app: App, settings: AssessmentSettings): Promise<void> {
-  const file = app.workspace.getActiveFile();
-  if (!file || file.extension !== "md") {
-    new Notice("请先打开一份项目报告或行动报告。", 8000);
-    return;
-  }
-  if (!isApproved(await readReview(app, file.path))) {
-    new Notice("这份报告还没有通过内部审核，不能生成公开版。", 8000);
-    return;
-  }
-  const markdown = await readText(app, file.path);
-  const draft = parseDraft(markdown, file.path, settings);
-  new PublicReportModal(app, draft, async (value) => {
-    const publication = await orgCreatePublication({
-      type: value.type,
-      title: value.title,
-      summary: value.summary,
-      visibility: value.visibility,
-      consentStatus: "confirmed",
-      consent: { scope: "项目/行动公开报告", method: "团队/导师确认", obtainedBy: settings.orgMemberName, obtainedAt: new Date().toISOString() },
-      sourceId: value.sourceId,
-      sourceVersion: value.sourceVersion,
-      snapshot: await redactPublicSnapshot(app, settings, value.snapshot),
-    });
-    new Notice(`已提交组织管理员审核：${publication.title}`, 8000);
-  }).open();
+  void app; void settings;
+  new Notice("当前版本仅允许行动过程记录作为公开故事。项目报告与学员报告会保存在服务器内部，不生成公开页面。", 10000);
 }
 
 function parseActionProcessSections(markdown: string): Array<{ title: string; body: string; items: string[]; images: string[] }> {
@@ -352,6 +279,7 @@ export async function prepareActionProcessPublicReport(
       sourceId: value.sourceId,
       sourceVersion: value.sourceVersion,
       projectName: record.meta.series,
+      projectId: record.meta.series_id,
       activityDate: record.meta.date,
       snapshot: value.snapshot,
     });
@@ -359,86 +287,9 @@ export async function prepareActionProcessPublicReport(
   }).open();
 }
 
-class StudentSuggestModal extends FuzzySuggestModal<string> {
-  constructor(
-    app: App,
-    private readonly students: string[],
-    private readonly onChoose: (student: string) => void,
-  ) {
-    super(app);
-    this.setPlaceholder("选择要生成公开档案的同学");
-  }
-
-  getItems(): string[] {
-    return this.students;
-  }
-
-  getItemText(item: string): string {
-    return item;
-  }
-
-  onChooseItem(item: string): void {
-    this.onChoose(item);
-  }
-}
-
 export async function prepareStudentPublicReport(app: App, settings: AssessmentSettings): Promise<void> {
-  if (!settings.orgName) {
-    new Notice("请先加入组织并选择一线团队。", 8000);
-    return;
-  }
-  const students = await listStudents(app, settings);
-  if (!students.length) {
-    new Notice("还没有同学档案。", 8000);
-    return;
-  }
-  new StudentSuggestModal(app, students, (student) => {
-    void (async () => {
-      const [profile, activities] = await Promise.all([
-        readProfile(app, settings, student),
-        listActivities(app, settings),
-      ]);
-      const levels = profile.levels.map((level) => `${level.goal} ${level.level}`).slice(0, 20);
-      const related = activities.filter((activity) => activity.meta.participants.includes(student));
-      const actions = related.map((activity) => `${activity.meta.date} ${activity.meta.title}`).slice(0, 20);
-      const latest = profile.challenges[profile.challenges.length - 1];
-      const summary = latest?.challenge || (levels.length ? levels.slice(0, 5).join("；") : "一位同学正在发生的成长故事。");
-      const draft: PublicDraft = {
-        title: "一位同学的成长故事",
-        summary,
-        visibility: "unlisted",
-        consent: false,
-        type: "student",
-        sourceId: "student-profile",
-        sourceVersion: String(Date.now()),
-        snapshot: {
-          organization: settings.orgName,
-          projectName: "白日梦行动",
-          teamName: settings.orgTeamName,
-          summary,
-          sections: [
-            { title: "我的成长轨迹", body: levels.join("\n") || "正在积累中。" },
-            { title: "我参与的行动", body: actions.join("\n") || "正在积累中。" },
-            { title: "我的发现", body: latest ? `${latest.challenge}\n${latest.fromLevel} → ${latest.toLevel}` : "继续观察。" },
-          ],
-        },
-      };
-      new PublicReportModal(app, draft, async (value) => {
-        const publication = await orgCreatePublication({
-          type: value.type,
-          title: value.title,
-          summary: value.summary,
-          visibility: value.visibility,
-          consentStatus: "confirmed",
-          consent: { scope: "同学公开档案", method: "团队/导师确认", obtainedBy: settings.orgMemberName, obtainedAt: new Date().toISOString() },
-          sourceId: value.sourceId,
-          sourceVersion: value.sourceVersion,
-          snapshot: await redactPublicSnapshot(app, settings, value.snapshot),
-        });
-        new Notice(`已提交组织管理员审核：${publication.title}`, 8000);
-      }).open();
-    })();
-  }).open();
+  void app; void settings;
+  new Notice("当前版本仅允许行动过程记录作为公开故事。学员报告会保存在服务器内部，不生成公开页面。", 10000);
 }
 
 export class PublicReviewModal extends Modal {
