@@ -178,8 +178,9 @@ export async function describeVideoFrames(
   const model = settings.visionModel.trim() || settings.aiModel;
   const raw = await chat(settings, [{ role: "user", content: parts }], {
     model,
-    maxTokens: 900,
+    maxTokens: 1600,
     temperature: 0.2,
+    thinking: "disabled",
     timeoutMs: Math.max(settings.aiTimeoutMs, 180_000),
   });
   return `视频关键帧（${frames.map((frame) => formatTimestamp(frame.time)).join(" / ")}）：\n${raw.trim()}`;
@@ -208,7 +209,7 @@ export async function describeImage(
       { role: "system", content: system.content },
       { role: "user", content: parts },
     ],
-    { model, maxTokens: 800, temperature: 0.2, timeoutMs: Math.max(settings.aiTimeoutMs, 180_000) },
+    { model, maxTokens: 1600, temperature: 0.2, thinking: "disabled", timeoutMs: Math.max(settings.aiTimeoutMs, 180_000) },
   );
   return raw.trim();
 }

@@ -34,6 +34,7 @@ export interface ChatOptions {
   maxTokens?: number;
   timeoutMs?: number;
   model?: string;
+  thinking?: "enabled" | "disabled";
 }
 
 function baseOf(settings: AssessmentSettings): string {
@@ -114,6 +115,7 @@ export async function chat(
     stream: false,
   };
   if (options.json) payload.response_format = { type: "json_object" };
+  if (options.thinking) payload.thinking = { type: options.thinking };
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -144,6 +146,14 @@ export async function chat(
       response = await withTimeout(send(payload), options.timeoutMs ?? settings.aiTimeoutMs, "AI 请求");
     }
   }
+  // 部分网关不支持思考模式开关，降级重试一次
+  if (response.status >= 400 && response.status < 500 && payload.thinking) {
+    const firstError = errorMessageOf(response.text ?? "", response.status);
+    if (/thinking|reasoning|unsupported|unknown/i.test(firstError)) {
+      delete payload.thinking;
+      response = await withTimeout(send(payload), options.timeoutMs ?? settings.aiTimeoutMs, "AI 请求");
+    }
+  }
 
   const text = response.text ?? "";
   if (response.status === 401 || response.status === 403) {
@@ -165,9 +175,26 @@ export async function chat(
   } catch {
     throw new AiError(`AI 返回的不是 JSON（HTTP ${response.status}）：${text.slice(0, 160)}`);
   }
-  const choices = (data as { choices?: Array<{ message?: { content?: unknown } }> }).choices;
-  const output = contentText(choices?.[0]?.message?.content);
-  if (!output.trim()) throw new AiError("AI 返回了空内容，请检查模型名称是否正确。");
+  const choices = (data as {
+    choices?: Array<{
+      finish_reason?: string;
+      message?: { content?: unknown; reasoning_content?: unknown };
+    }>;
+  }).choices;
+  const choice = choices?.[0];
+  const output = contentText(choice?.message?.content);
+  if (!output.trim()) {
+    const finish = choice?.finish_reason ?? "";
+    const hasReasoning = typeof choice?.message?.reasoning_content === "string"
+      && choice.message.reasoning_content.trim().length > 0;
+    if (finish === "length" || hasReasoning) {
+      throw new AiError("AI 返回了空内容：模型的思考过程占用了输出额度。请关闭思考模式（thinking=disabled）或提高 max_tokens。");
+    }
+    if (finish === "content_filter") {
+      throw new AiError("AI 返回了空内容：图片或内容可能触发了模型内容安全审核。");
+    }
+    throw new AiError(`AI 返回了空内容${finish ? `（finish_reason=${finish}）` : ""}，请检查模型名称是否正确。`);
+  }
   return output;
 }
 

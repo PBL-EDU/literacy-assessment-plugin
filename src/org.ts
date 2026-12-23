@@ -36,6 +36,7 @@ interface ChatOptions {
   maxTokens?: number;
   timeoutMs?: number;
   model?: string;
+  thinking?: "enabled" | "disabled";
 }
 
 const state: OrgState = {
@@ -488,6 +489,7 @@ export async function orgChat(
     stream: false,
   };
   if (options.json) payload.response_format = { type: "json_object" };
+  if (options.thinking) payload.thinking = { type: options.thinking };
   const response = await authorizedRequest("/api/ai/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
