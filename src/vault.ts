@@ -1160,6 +1160,19 @@ export async function updateActivityStatus(app: App, folder: string, status: str
   }
 }
 
+export async function updateActivityParticipants(app: App, folder: string, participants: string[]): Promise<void> {
+  const notePath = await findEntityNote(app, folder, "action");
+  if (!notePath) return;
+  const file = app.vault.getAbstractFileByPath(normalizePath(notePath));
+  if (file instanceof TFile) {
+    await app.fileManager.processFrontMatter(file, (frontmatter) => {
+      const data = frontmatter as Record<string, unknown>;
+      data.participants = unique(participants.map((name) => name.trim()).filter(Boolean));
+      data.updated = nowISO();
+    });
+  }
+}
+
 export async function updateActivitySteps(
   app: App,
   folder: string,

@@ -480,7 +480,7 @@ export async function generateSeriesReport(
     )
     .sort((a, b) => (a.meta.date || "").localeCompare(b.meta.date || ""));
   if (!activities.length) {
-    throw new Error(`「${seriesName}」里没有 ${student} 的行动记录。先确认行动笔记的 series 和 participants。`);
+    throw new Error(`「${seriesName}」里还没有 ${student} 的行动记录。请先在对应行动笔记的 participants 中填写她，或重新运行一次「AI 整理素材」自动识别学习单上的姓名。`);
   }
 
   const blocks: ContextBlock[] = [];

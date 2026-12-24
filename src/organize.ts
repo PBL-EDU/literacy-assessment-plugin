@@ -9,6 +9,7 @@ import {
   listArtifacts,
   pathExists,
   readText,
+  updateActivityParticipants,
   updateActivityStatus,
   writeText,
   yamlValue,
@@ -16,6 +17,8 @@ import {
 import { transcribeFile } from "./asr";
 import { canOcrFile, ocrFile, renderOcrMarkdown } from "./ocr";
 import { describeImage, describeVideoFrames } from "./vision";
+import { listStudents } from "./stage";
+import { inferParticipantsFromText } from "./participants";
 
 export interface ProgressSink {
   status(message: string): void;
@@ -322,6 +325,26 @@ export async function organizeActivity(
         progress.log(`OCR 失败：${artifact.name} —— ${message}`);
       }
     }
+  }
+
+  // 学习单/作品的姓名栏里出现的学生，自动补入本次行动的参与同学。
+  // 只匹配学员目录里已存在的姓名，且限定在“姓名/署名/小组成员”等上下文附近。
+  try {
+    const knownStudents = await listStudents(app, settings);
+    if (knownStudents.length) {
+      const imageNotes = (await pathExists(app, descriptionsPath)) ? await readText(app, descriptionsPath) : "";
+      const inferred = inferParticipantsFromText(imageNotes, knownStudents)
+        .filter((name) => !record.meta.participants.includes(name));
+      if (inferred.length) {
+        const merged = [...record.meta.participants, ...inferred];
+        await updateActivityParticipants(app, record.folder, merged);
+        record.meta.participants = merged;
+        summary.notes.push(`从图像说明补充参与同学：${inferred.join("、")}`);
+        progress.log(`识别到参与同学：${inferred.join("、")}`);
+      }
+    }
+  } catch (error) {
+    summary.notes.push(`识别参与同学失败（不影响整理）：${error instanceof Error ? error.message : String(error)}`);
   }
 
   await scanActivity(app, settings, record);

@@ -17,7 +17,7 @@ process.on("exit", () => {
   }
 });
 
-for (const file of ["types.ts", "core.ts", "targets.ts", "plan.ts", "prompt.ts", "report.ts", "http.ts", "ocr.ts", "asr.ts", "artifactLinksCore.ts"]) {
+for (const file of ["types.ts", "core.ts", "targets.ts", "plan.ts", "prompt.ts", "report.ts", "http.ts", "ocr.ts", "asr.ts", "artifactLinksCore.ts", "participants.ts"]) {
   const source = fs.readFileSync(path.join(root, "src", file), "utf8");
   const out = ts.transpileModule(source, {
     fileName: file,
@@ -39,6 +39,7 @@ const report = require(path.join(outDir, "report.js"));
 const ocr = require(path.join(outDir, "ocr.js"));
 const asr = require(path.join(outDir, "asr.js"));
 const artifactLinks = require(path.join(outDir, "artifactLinksCore.js"));
+const participants = require(path.join(outDir, "participants.js"));
 
 let passed = 0;
 const failures = [];
@@ -740,9 +741,15 @@ test("artifact links apply to artifacts and filter suggestions", () => {
 
 /* ---------------- 结果 ---------------- */
 
+test("inferParticipantsFromText 从姓名栏识别已知学生", () => {
+  const text = "学习单标题为“桌游 DNA 解密”，上方“姓名”栏手写了四个名字（可辨认出“韩梓萱”“黄铭晗”“吕若曦”等，最后一个名字部分字迹不清）。设计小组填为“stand out”。";
+  expect(participants.inferParticipantsFromText(text, ["韩梓萱", "黄铭晗", "王一"]), ["韩梓萱", "黄铭晗"]);
+  expect(participants.inferParticipantsFromText("画面中没有出现学生姓名。", ["韩梓萱"]), []);
+  expect(participants.inferParticipantsFromText("韩梓萱完成了作品。", ["韩梓萱"]), []);
+});
+
 console.log("");
 console.log(`通过 ${passed} 项，失败 ${failures.length} 项。`);
 if (failures.length) {
   process.exitCode = 1;
 }
-
