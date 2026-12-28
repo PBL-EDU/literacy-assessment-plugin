@@ -594,6 +594,53 @@ body .tree-item-self[data-path*="_组织"] { display: none; }
   gap: 4px;
 }
 
+.modal.la-report-doc-modal {
+  width: min(760px, 94vw);
+  max-width: 760px;
+}
+
+.la-report-doc-modal .setting-item {
+  padding: 6px 0;
+  border-top: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.la-report-doc-modal .setting-item-info {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.la-report-doc-modal .setting-item-description {
+  max-width: none;
+}
+
+.la-report-doc-modal .setting-item-control {
+  width: 100%;
+  max-width: none;
+  flex: 1 1 100%;
+  justify-content: flex-start;
+  align-items: stretch;
+}
+
+.la-report-doc-modal .setting-item-control input[type="text"],
+.la-report-doc-modal .setting-item-control input[type="date"],
+.la-report-doc-modal .setting-item-control input[type="number"],
+.la-report-doc-modal .setting-item-control textarea,
+.la-report-doc-modal .setting-item-control select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.la-report-doc-modal .setting-item-control textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
 .la-step-card .setting-item-info {
   width: 100%;
   max-width: none;

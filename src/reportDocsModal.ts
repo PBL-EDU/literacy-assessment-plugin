@@ -33,6 +33,7 @@ export class LearningStoryModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("la-report-doc-modal");
     this.titleEl.setText(this.existing ? "编辑学习故事" : "写学习故事");
     const { contentEl } = this;
     contentEl.empty();
@@ -161,6 +162,7 @@ export class ProjectReportModal extends Modal {
   ) { super(app); this.report = defaultProjectReport(project); }
 
   async onOpen(): Promise<void> {
+    this.modalEl.addClass("la-report-doc-modal");
     this.titleEl.setText("编辑项目报告");
     const { contentEl } = this;
     contentEl.empty();
