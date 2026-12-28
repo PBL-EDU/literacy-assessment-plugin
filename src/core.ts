@@ -274,6 +274,7 @@ export function normalizeActionSteps(value: unknown): ActionStep[] {
     const studentTasks = asStringArray(record.studentTasks ?? record.student_tasks);
     const observationFocus = asStringArray(record.observationFocus ?? record.observation_focus);
     const evidencePlan = asStringArray(record.evidencePlan ?? record.evidence_plan);
+    const evidenceDesign = normalizeEvidenceDesign(record.evidenceDesign ?? record.evidence_design);
     out.push({
       id,
       order: Math.max(1, Math.round(asNumber(record.order, index + 1))),
@@ -285,9 +286,28 @@ export function normalizeActionSteps(value: unknown): ActionStep[] {
       ...(studentTasks.length ? { studentTasks } : {}),
       ...(observationFocus.length ? { observationFocus } : {}),
       ...(evidencePlan.length ? { evidencePlan } : {}),
+      ...(evidenceDesign ? { evidenceDesign } : {}),
     });
   }
   return out.sort((a, b) => a.order - b.order);
+}
+
+export function normalizeEvidenceDesign(value: unknown): ActionStep["evidenceDesign"] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const worksheetTitle = asString(raw.worksheetTitle ?? raw.worksheet_title).slice(0, 200);
+  const worksheetTask = asString(raw.worksheetTask ?? raw.worksheet_task ?? raw.worksheet ?? raw.task).slice(0, 3000);
+  const sharing = asString(raw.sharing ?? raw.share).slice(0, 1000);
+  const evidence = asStringArray(raw.evidence ?? raw.materials ?? raw.evidenceMaterials);
+  const observationCues = asStringArray(raw.observationCues ?? raw.observation_cues ?? raw.observationFocus);
+  if (!worksheetTitle && !worksheetTask && !sharing && !evidence.length && !observationCues.length) return undefined;
+  return {
+    ...(worksheetTitle ? { worksheetTitle } : {}),
+    ...(worksheetTask ? { worksheetTask } : {}),
+    ...(sharing ? { sharing } : {}),
+    ...(evidence.length ? { evidence } : {}),
+    ...(observationCues.length ? { observationCues } : {}),
+  };
 }
 
 export function splitList(input: string): string[] {
@@ -705,6 +725,8 @@ export function normalizeSeriesMeta(raw: Record<string, unknown>, folder: string
     framework_refs: normalizeFrameworkRefs(raw.framework_refs),
     targets: normalizeTargets(raw.targets),
     student_targets: normalizeStudentTargets(raw.student_targets ?? raw.studentTargets),
+    evidence_types: asStringArray(raw.evidence_types ?? raw.evidenceTypes),
+    evidence_note: asString(raw.evidence_note ?? raw.evidenceNote),
     plan_id: asString(raw.plan_id) || undefined,
     created_at: asString(raw.created_at, nowISO()),
     status: asString(raw.status, "进行中"),

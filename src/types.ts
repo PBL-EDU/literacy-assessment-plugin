@@ -309,6 +309,24 @@ export interface ActionStep {
   observationFocus?: string[];
   /** Step-specific evidence plan */
   evidencePlan?: string[];
+  /**
+   * 关键步骤（goalRefs 非空）的学习单与评估证据设计。
+   * 这是设计计划，不是已经收集到的实际证据。
+   */
+  evidenceDesign?: StepEvidenceDesign;
+}
+
+export interface StepEvidenceDesign {
+  /** 学习单名称 */
+  worksheetTitle?: string;
+  /** 学习单的思维可视化任务 / 核心问题 */
+  worksheetTask?: string;
+  /** 分享或展示活动 */
+  sharing?: string;
+  /** 需要收集的证据材料类型或说明 */
+  evidence?: string[];
+  /** 可选的步骤特有观察线索 */
+  observationCues?: string[];
 }
 
 export interface ActionDesign {
@@ -361,6 +379,10 @@ export interface SeriesMeta {
   framework_refs?: FrameworkRef[];
   targets?: TargetRef[];
   student_targets?: Record<string, StudentTargetOverride[]>;
+  /** 项目级评估证据类型，例如 学习单 / 作品 / 分享展示 / 观察记录 */
+  evidence_types?: string[];
+  /** 项目级评估证据与学习单要求 */
+  evidence_note?: string;
   plan_id?: string;
   created_at: string;
   status: string;
@@ -382,6 +404,8 @@ export interface NewSeriesInput {
   framework_refs?: FrameworkRef[];
   targets?: TargetRef[];
   student_targets?: Record<string, StudentTargetOverride[]>;
+  evidence_types?: string[];
+  evidence_note?: string;
   plan_id?: string;
 }
 

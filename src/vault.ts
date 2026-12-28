@@ -406,6 +406,8 @@ export async function createSeries(
     framework_refs: input.framework_refs ?? [],
     targets: input.targets ?? [],
     student_targets: input.student_targets ?? {},
+    evidence_types: input.evidence_types ?? [],
+    evidence_note: input.evidence_note?.trim() ?? "",
     plan_id: input.plan_id,
     created_at: nowISO(),
     status: "进行中",
@@ -656,6 +658,10 @@ function renderSeriesNote(meta: SeriesMeta): string {
   else for (const target of meta.targets ?? []) lines.push(...targetYamlLines(target, "  "));
   lines.push("student_targets:");
   lines.push(...studentTargetsYamlLines(meta.student_targets, "  "));
+  lines.push("evidence_types:");
+  for (const type of meta.evidence_types ?? []) lines.push(`  - ${yamlValue(type)}`);
+  if (!(meta.evidence_types ?? []).length) lines.push("  []");
+  if (meta.evidence_note) lines.push(`evidence_note: ${yamlValue(meta.evidence_note)}`);
   if (meta.plan_id) lines.push(`plan_id: ${yamlValue(meta.plan_id)}`);
   lines.push("---");
   lines.push("");
@@ -670,6 +676,18 @@ function renderSeriesNote(meta: SeriesMeta): string {
   lines.push("## 项目目标");
   lines.push("");
   lines.push(...targetTableLines(meta.targets ?? [], "project", meta.goals));
+  lines.push("");
+  lines.push("## 评估证据规划");
+  lines.push("");
+  if ((meta.evidence_types ?? []).length) {
+    lines.push(`- 主要证据类型：${(meta.evidence_types ?? []).join("、")}`);
+  }
+  if (meta.evidence_note) {
+    lines.push(`- 学习单与证据要求：${meta.evidence_note}`);
+  }
+  if (!(meta.evidence_types ?? []).length && !meta.evidence_note) {
+    lines.push("（尚未填写。建议为关键步骤设计学习单，并安排分享/展示活动。）");
+  }
   lines.push("");
   lines.push("## 行动设计");
   lines.push("");
@@ -800,10 +818,6 @@ export async function listStudentProfiles(app: App, settings: AssessmentSettings
   return profiles;
 }
 
-function stepListCell(values: string[] | undefined): string {
-  return (values ?? []).map(markdownCell).filter((value) => value && value !== "—").join("<br>");
-}
-
 function stepResourcesCell(step: ActionStep): string {
   if (!step.resources.length) return "—";
   return step.resources
@@ -815,29 +829,57 @@ function stepResourcesCell(step: ActionStep): string {
     .join("<br>");
 }
 
+function stepWorksheetCell(step: ActionStep): string {
+  const design = step.evidenceDesign;
+  if (design?.worksheetTitle || design?.worksheetTask) {
+    const title = design.worksheetTitle || "学习单";
+    return markdownCell(design.worksheetTask ? `${title}：${design.worksheetTask}` : title);
+  }
+  return (step.evidencePlan ?? []).map(markdownCell).filter(Boolean).join("<br>") || "—";
+}
+
+function stepSharingCell(step: ActionStep): string {
+  return markdownCell(step.evidenceDesign?.sharing ?? "") || "—";
+}
+
+function stepEvidenceCell(step: ActionStep): string {
+  return (step.evidenceDesign?.evidence ?? []).map(markdownCell).filter(Boolean).join("<br>") || "—";
+}
+
 function renderStepSectionLines(steps: ActionStep[]): string[] {
   const lines: string[] = [];
   lines.push("## 行动步骤");
   lines.push("");
   if (!steps.length) {
-    lines.push("（待补充：本次行动按步骤记录，每个步骤包含内容、时长、资源、教师引导、学生任务、观察点和证据。）");
+    lines.push("（待补充：每一步写清学生做什么、预计时长、关联目标；关键步骤请补充学习单与证据设计。）");
     lines.push("");
     return lines;
   }
-  lines.push("| 序号 | 步骤 | 时长 | 资源 | 关联目标 | 教师引导 | 学生任务 | 观察点 | 证据 |");
-  lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+  lines.push("| 序号 | 步骤 | 时长 | 关联目标 | 学习单 | 分享/展示 | 证据材料 |");
+  lines.push("| --- | --- | --- | --- | --- | --- | --- |");
   for (const step of steps) {
     lines.push(
       `| ${step.order} | ${markdownCell(step.content)} | ${
         step.duration ? `${step.duration} 分钟` : "—"
-      } | ${stepResourcesCell(step)} | ${markdownCell(step.goalRefs.join("、"))} | ${
-        stepListCell(step.teacherMoves) || "—"
-      } | ${stepListCell(step.studentTasks) || "—"} | ${
-        stepListCell(step.observationFocus) || "—"
-      } | ${stepListCell(step.evidencePlan) || "—"} |`,
+      } | ${markdownCell(step.goalRefs.join("、")) || "—"} | ${stepWorksheetCell(step)} | ${stepSharingCell(step)} | ${stepEvidenceCell(step)} |`,
     );
   }
   lines.push("");
+  const detailSections: string[] = [];
+  for (const step of steps) {
+    const rows: string[] = [];
+    if (step.resources.length) rows.push(`- 资源：${stepResourcesCell(step)}`);
+    if (step.teacherMoves?.length) rows.push(`- 教师支持：${step.teacherMoves.map(markdownCell).join("<br>")}`);
+    if (step.evidenceDesign?.observationCues?.length) {
+      rows.push(`- 观察线索：${step.evidenceDesign.observationCues.map(markdownCell).join("<br>")}`);
+    }
+    if (rows.length) {
+      detailSections.push(`### 步骤 ${step.order}：${step.content}`, "", ...rows, "");
+    }
+  }
+  if (detailSections.length) {
+    lines.push("<details>", "<summary>更多教学细节</summary>", "", ...detailSections, "</details>", "");
+  }
   return lines;
 }
 
@@ -898,6 +940,21 @@ function renderActivityNote(meta: ActivityMeta): string {
         if (!values?.length) continue;
         lines.push(`    ${key}:`);
         for (const value of values) lines.push(`      - ${yamlValue(value)}`);
+      }
+      const design = step.evidenceDesign;
+      if (design) {
+        lines.push("    evidenceDesign:");
+        if (design.worksheetTitle) lines.push(`      worksheetTitle: ${yamlValue(design.worksheetTitle)}`);
+        if (design.worksheetTask) lines.push(`      worksheetTask: ${yamlValue(design.worksheetTask)}`);
+        if (design.sharing) lines.push(`      sharing: ${yamlValue(design.sharing)}`);
+        if (design.evidence?.length) {
+          lines.push("      evidence:");
+          for (const value of design.evidence) lines.push(`        - ${yamlValue(value)}`);
+        }
+        if (design.observationCues?.length) {
+          lines.push("      observationCues:");
+          for (const value of design.observationCues) lines.push(`        - ${yamlValue(value)}`);
+        }
       }
     }
   }

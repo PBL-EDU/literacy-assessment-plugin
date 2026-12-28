@@ -8,6 +8,7 @@ import type {
   TargetSource,
 } from "./types";
 import { chatJson } from "./ai";
+import { normalizeEvidenceDesign } from "./core";
 
 export interface ProjectDesignBrief {
   title: string;
@@ -88,6 +89,8 @@ export interface ProjectDesignDraft {
   duration: string;
   assessmentPlan: string;
   observationPlan: string;
+  evidenceTypes: string[];
+  evidenceNote: string;
   activities: DesignActivity[];
   warnings: string[];
 }
@@ -295,6 +298,7 @@ function normalizeDesignSteps(
     if (!content) continue;
     const durationRaw = Number(record.duration);
     const goalRefs = asStringArray(record.goalRefs ?? record.goals).filter((id) => allowedGoalIds.has(id));
+    const evidenceDesign = normalizeEvidenceDesign(record.evidenceDesign ?? record.evidence_design);
     out.push({
       id: asString(record.id) || `S${String(index + 1).padStart(2, "0")}`,
       order: index + 1,
@@ -302,6 +306,7 @@ function normalizeDesignSteps(
       ...(Number.isFinite(durationRaw) && durationRaw > 0 ? { duration: Math.round(durationRaw) } : {}),
       resources: normalizeDesignStepResources(record.resources),
       goalRefs,
+      ...(goalRefs.length && evidenceDesign ? { evidenceDesign } : {}),
     });
   }
   if (out.length) return out;
@@ -397,6 +402,12 @@ function normalizeDraft(
     duration: asString(project.duration),
     assessmentPlan: asString(project.assessmentPlan),
     observationPlan: asString(root.observationPlan ?? project.observationPlan),
+    evidenceTypes: (() => {
+      const types = asStringArray(project.evidenceTypes ?? project.evidence_types);
+      return types.length ? types : ["学习单", "分享展示"];
+    })(),
+    evidenceNote: asString(project.evidenceNote ?? project.evidence_note)
+      || "关键步骤至少一份学习单；每个项目至少一次分享/展示",
     activities: activities.length
       ? activities
       : [
@@ -468,8 +479,14 @@ const SYSTEM_PROMPT = `你是「白日梦行动」的项目设计助手，服务
 3. 只能使用提供的框架目标 ID 和 level，不得编造；
 4. 项目目标 2–4 个主目标，1–2 个补充目标；
 5. 设计 3–6 个连续行动；每个行动聚焦 1–2 个项目目标；
-6. 每个行动要有流程、教师引导、学生任务、材料、观察点、证据计划；
-   每个行动必须有 2–6 个行动步骤（steps）；步骤包含 content、duration、resources，可选 goalRefs；不能只给 flow 不给 steps；
+6. 每个行动必须有 2–6 个行动步骤（steps）；每个行动聚焦项目目标，步骤只描述学生实际做什么、关键目标和对应证据，不写冗余的教师引导、学生任务、观察点等重复字段；
+   步骤字段：content（学生做什么，必填）、duration、goalRefs（从行动目标 ID 中选择，可多个）、resources（可选）、evidenceDesign（关键步骤必填）；
+   关键步骤 = goalRefs 非空的步骤。关键步骤的 evidenceDesign 必须包含：
+   - worksheetTitle：学习单名称
+   - worksheetTask：帮助学生思维可视化的任务/核心问题（如图表、对照表、KWL、访谈记录结构等，不能只写“完成任务”）
+   - sharing：分享或展示活动
+   - evidence：需要收集的证据材料数组（如 ["学习单", "小组海报", "分享展示记录"]）
+   非关键步骤可以省略 evidenceDesign；不要把计划中的学习单当成已经收集到的实际证据；
    资源 type 只能是：图书、视频、学习单、链接、其他。
 7. 观察点必须具体可执行，不写“观察合作能力”这类空话；
 8. 不评价学生，不写学生姓名、负面标签或诊断；
@@ -496,7 +513,9 @@ JSON 结构：
     ],
     "outcomes": "",
     "duration": "",
-    "assessmentPlan": ""
+    "assessmentPlan": "",
+    "evidenceTypes": ["学习单", "分享展示"],
+    "evidenceNote": "关键步骤至少一份学习单；每个项目至少一次分享/展示"
   },
   "studentTargets": {
     "S1": [{"goalId": "", "expectedLevel": "", "reason": ""}]
@@ -509,7 +528,7 @@ JSON 结构：
       "duration": "",
       "goalIds": [],
       "steps": [
-        {"content": "", "duration": 15, "resources": [{"type": "图书", "title": "", "path": ""}], "goalRefs": []}
+        {"content": "", "duration": 15, "resources": [], "goalRefs": ["目标ID"], "evidenceDesign": {"worksheetTitle": "", "worksheetTask": "", "sharing": "", "evidence": ["学习单"]}}
       ],
       "flow": [],
       "teacherMoves": [],

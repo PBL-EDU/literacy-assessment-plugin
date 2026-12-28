@@ -590,6 +590,50 @@ body .tree-item-self[data-path*="_组织"] { display: none; }
   border-top: none;
 }
 
+.la-step-more,
+.la-design-step details {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 5px;
+}
+
+.la-step-more summary,
+.la-design-step details summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.la-step-evidence,
+.la-design-step-evidence {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--interactive-accent);
+  border-radius: 4px;
+  background: var(--background-primary);
+}
+
+.la-step-evidence-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 2px 0 4px;
+}
+
+.la-evidence-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 6px 0 10px;
+}
+
+.la-evidence-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
 /* AI 项目设计中的行动步骤 */
 .la-design-steps {
   margin: 8px 0 10px;

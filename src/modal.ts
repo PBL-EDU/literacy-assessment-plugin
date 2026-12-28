@@ -18,7 +18,7 @@ import type {
   StepResourceType,
   StudentTargetOverride,
 } from "./types";
-import { hashString, parseParticipants, todayISO } from "./core";
+import { hashString, normalizeEvidenceDesign, parseParticipants, todayISO } from "./core";
 import { frameworkSourceLabel } from "./framework";
 import { readProfile } from "./profile";
 import type { ParsedPlan } from "./plan";
@@ -326,7 +326,13 @@ interface StepDraft {
   duration: string;
   resourcesText: string;
   goalRefsText: string;
+  worksheetTitle: string;
+  worksheetTask: string;
+  sharing: string;
+  evidenceMaterialsText: string;
+  observationCuesText: string;
   teacherMovesText: string;
+  // 旧字段保留用于兼容已有笔记；新界面不再单独展示。
   studentTasksText: string;
   observationFocusText: string;
   evidencePlanText: string;
@@ -350,10 +356,44 @@ function newStepDraft(id: string): StepDraft {
     duration: "",
     resourcesText: "",
     goalRefsText: "",
+    worksheetTitle: "",
+    worksheetTask: "",
+    sharing: "",
+    evidenceMaterialsText: "",
+    observationCuesText: "",
     teacherMovesText: "",
     studentTasksText: "",
     observationFocusText: "",
     evidencePlanText: "",
+  };
+}
+
+function parseGoalRefs(text: string): string[] {
+  return text
+    .split(/[，,、;；\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function stepDraftFromStep(step: ActionStep): StepDraft {
+  const design = step.evidenceDesign;
+  return {
+    id: step.id,
+    content: step.content,
+    duration: step.duration ? String(step.duration) : "",
+    resourcesText: step.resources
+      .map((resource) => [resource.type, resource.title, resource.path || resource.url || ""].filter(Boolean).join(" | "))
+      .join("\n"),
+    goalRefsText: step.goalRefs.join(", "),
+    worksheetTitle: design?.worksheetTitle ?? "",
+    worksheetTask: design?.worksheetTask ?? "",
+    sharing: design?.sharing ?? "",
+    evidenceMaterialsText: (design?.evidence?.length ? design.evidence : step.evidencePlan ?? []).join("\n"),
+    observationCuesText: (design?.observationCues ?? []).join("\n"),
+    teacherMovesText: (step.teacherMoves ?? []).join("\n"),
+    studentTasksText: (step.studentTasks ?? []).join("\n"),
+    observationFocusText: (step.observationFocus ?? []).join("\n"),
+    evidencePlanText: (step.evidencePlan ?? []).join("\n"),
   };
 }
 
@@ -393,16 +433,22 @@ function normalizeStepDrafts(drafts: StepDraft[]): ActionStep[] {
     .map((draft, index) => {
       const content = draft.content.trim();
       const duration = Number(draft.duration);
+      const goalRefs = parseGoalRefs(draft.goalRefsText);
+      const evidenceDesign = normalizeEvidenceDesign({
+        worksheetTitle: draft.worksheetTitle,
+        worksheetTask: draft.worksheetTask,
+        sharing: draft.sharing,
+        evidence: parseLines(draft.evidenceMaterialsText),
+        observationCues: parseLines(draft.observationCuesText),
+      });
       return {
         id: draft.id || `S${String(index + 1).padStart(2, "0")}`,
         order: index + 1,
         content,
         ...(Number.isFinite(duration) && duration > 0 ? { duration: Math.round(duration) } : {}),
         resources: parseResourceLines(draft.resourcesText),
-        goalRefs: draft.goalRefsText
-          .split(/[，,、;；\n]/)
-          .map((item) => item.trim())
-          .filter(Boolean),
+        goalRefs,
+        ...(goalRefs.length && evidenceDesign ? { evidenceDesign } : {}),
         ...(parseLines(draft.teacherMovesText).length ? { teacherMoves: parseLines(draft.teacherMovesText) } : {}),
         ...(parseLines(draft.studentTasksText).length ? { studentTasks: parseLines(draft.studentTasksText) } : {}),
         ...(parseLines(draft.observationFocusText).length ? { observationFocus: parseLines(draft.observationFocusText) } : {}),
@@ -410,6 +456,133 @@ function normalizeStepDrafts(drafts: StepDraft[]): ActionStep[] {
       };
     })
     .filter((step) => step.content);
+}
+
+function countMissingEvidenceDesign(steps: ActionStep[]): number {
+  return steps.filter((step) => {
+    if (!step.goalRefs.length) return false;
+    const design = step.evidenceDesign;
+    return !design || (!design.worksheetTitle && !design.worksheetTask) || !design.sharing;
+  }).length;
+}
+
+function renderStepFormFields(card: HTMLElement, step: StepDraft): void {
+  new Setting(card)
+    .setName("步骤内容")
+    .setDesc("学生在这个步骤做什么；只写活动本身，不重复教师动作。")
+    .addTextArea((area) => {
+      area.setPlaceholder("例如：四人小组共读绘本，在对比表中记录主人公的两种选择").setValue(step.content).onChange((value) => {
+        step.content = value;
+      });
+      area.inputEl.rows = 2;
+    });
+
+  new Setting(card)
+    .setName("预计时长（分钟）")
+    .addText((text) => {
+      text.inputEl.type = "number";
+      text.inputEl.min = "0";
+      text.setValue(step.duration).onChange((value) => {
+        step.duration = value;
+      });
+    });
+
+  new Setting(card)
+    .setName("关联发展目标（可选）")
+    .setDesc("填写目标 ID，多个用逗号分隔；关联目标后成为关键步骤。")
+    .addText((text) =>
+      text.setPlaceholder("CCD.3, SDU.1").setValue(step.goalRefsText).onChange((value) => {
+        step.goalRefsText = value;
+        syncEvidenceVisibility();
+      }),
+    );
+
+  const evidenceHint = card.createDiv({
+    cls: "la-hint",
+    text: "将步骤关联到发展目标后，这里会成为关键步骤，需要补充学习单与证据设计。",
+  });
+  const evidenceBox = card.createDiv({ cls: "la-step-evidence" });
+
+  const more = card.createEl("details", { cls: "la-step-more" });
+  more.createEl("summary", { text: "更多教学细节（可选）" });
+  new Setting(more)
+    .setName("资源")
+    .setDesc("每行：类型 | 名称 | 路径或链接；只放图书、视频、链接、工具等输入材料。")
+    .addTextArea((area) => {
+      area.setPlaceholder("图书 | 《XXX》 | 素材/XXX.pdf\n视频 | 音乐剧片段 | https://...")
+        .setValue(step.resourcesText)
+        .onChange((value) => {
+          step.resourcesText = value;
+        });
+      area.inputEl.rows = 2;
+    });
+  new Setting(more)
+    .setName("教师支持")
+    .setDesc("可选；只写关键支架、关键提问或容易忽略的引导，不重复步骤内容。")
+    .addTextArea((area) => {
+      area.setPlaceholder("追问：你认为这个职业帮助了谁？\n不评价学生的选择，只追问理由")
+        .setValue(step.teacherMovesText)
+        .onChange((value) => {
+          step.teacherMovesText = value;
+        });
+      area.inputEl.rows = 2;
+    });
+
+  evidenceBox.createDiv({ cls: "la-step-evidence-title", text: "学习单与证据（关键步骤）" });
+  new Setting(evidenceBox)
+    .setName("学习单名称")
+    .addText((text) =>
+      text.setPlaceholder("例如：桌游规则转化单").setValue(step.worksheetTitle).onChange((value) => {
+        step.worksheetTitle = value;
+      }),
+    );
+  new Setting(evidenceBox)
+    .setName("思维可视化任务 / 核心问题")
+    .setDesc("学习单怎样帮助学生把思考画出来、写出来或说出来")
+    .addTextArea((area) => {
+      area.setPlaceholder("用“原规则 → 新规则”对照表，把一个游戏机制迁移到京西稻桌游")
+        .setValue(step.worksheetTask)
+        .onChange((value) => {
+          step.worksheetTask = value;
+        });
+      area.inputEl.rows = 2;
+    });
+  new Setting(evidenceBox)
+    .setName("分享 / 展示方式")
+    .addText((text) =>
+      text.setPlaceholder("例如：小组海报展示，其他组提出一个修改建议").setValue(step.sharing).onChange((value) => {
+        step.sharing = value;
+      }),
+    );
+  new Setting(evidenceBox)
+    .setName("需要收集的证据材料")
+    .setDesc("每行一条；默认建议：学习单、作品、分享展示记录、观察记录")
+    .addTextArea((area) => {
+      area.setPlaceholder("学习单\n小组海报\n分享展示记录")
+        .setValue(step.evidenceMaterialsText)
+        .onChange((value) => {
+          step.evidenceMaterialsText = value;
+        });
+      area.inputEl.rows = 2;
+    });
+  new Setting(evidenceBox)
+    .setName("观察线索（可选）")
+    .setDesc("只写本步骤特有的观察线索；通用观察标准来自关联目标的量规。")
+    .addTextArea((area) => {
+      area.setPlaceholder("分享时是否说明“为什么这样改”，而不只是说“好看”")
+        .setValue(step.observationCuesText)
+        .onChange((value) => {
+          step.observationCuesText = value;
+        });
+      area.inputEl.rows = 2;
+    });
+
+  function syncEvidenceVisibility(): void {
+    const isKeyStep = parseGoalRefs(step.goalRefsText).length > 0;
+    evidenceBox.style.display = isKeyStep ? "" : "none";
+    evidenceHint.style.display = isKeyStep ? "none" : "";
+  }
+  syncEvidenceVisibility();
 }
 
 export class NewActivityModal extends Modal {
@@ -627,87 +800,7 @@ export class NewActivityModal extends Modal {
         this.steps.splice(index, 1);
         this.renderSteps();
       };
-
-      new Setting(card)
-        .setName("内容")
-        .addTextArea((area) => {
-          area.setPlaceholder("例如：共读绘本，讨论主人公的选择").setValue(step.content).onChange((value) => {
-            step.content = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("预计时长（分钟）")
-        .addText((text) => {
-          text.inputEl.type = "number";
-          text.inputEl.min = "0";
-          text.setValue(step.duration).onChange((value) => {
-            step.duration = value;
-          });
-        });
-
-      new Setting(card)
-        .setName("资源")
-        .setDesc("每行：类型 | 名称 | 路径或链接；可留空")
-        .addTextArea((area) => {
-          area.setPlaceholder("图书 | 《XXX》 | 素材/XXX.pdf\n学习单 | 我的选择记录单 | 素材/学习单.pdf")
-            .setValue(step.resourcesText)
-            .onChange((value) => {
-              step.resourcesText = value;
-            });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("关联目标（可选）")
-        .setDesc("例如：CCD.3, SDU.1；不填也可以")
-        .addText((text) =>
-          text.setPlaceholder("CCD.3, SDU.1").setValue(step.goalRefsText).onChange((value) => {
-            step.goalRefsText = value;
-          }),
-        );
-
-      new Setting(card)
-        .setName("教师引导")
-        .setDesc("每行一条；本步骤教师说什么、做什么")
-        .addTextArea((area) => {
-          area.setPlaceholder("示范观察方式\n追问和澄清").setValue(step.teacherMovesText).onChange((value) => {
-            step.teacherMovesText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("学生任务")
-        .setDesc("每行一条；本步骤学生具体做什么")
-        .addTextArea((area) => {
-          area.setPlaceholder("记录事实\n访谈店主").setValue(step.studentTasksText).onChange((value) => {
-            step.studentTasksText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("观察点")
-        .setDesc("每行一条；本步骤具体可观察的行为")
-        .addTextArea((area) => {
-          area.setPlaceholder("能复述任务\n观察记录完整").setValue(step.observationFocusText).onChange((value) => {
-            step.observationFocusText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("证据")
-        .setDesc("每行一条；本步骤产生的证据")
-        .addTextArea((area) => {
-          area.setPlaceholder("任务卡\n访谈记录").setValue(step.evidencePlanText).onChange((value) => {
-            step.evidencePlanText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
+      renderStepFormFields(card, step);
     });
   }
 
@@ -847,6 +940,10 @@ export class NewActivityModal extends Modal {
     this.input.participantsText = participants.join("、");
     this.input.goalsText = targetLabels.join("\n");
     this.input.steps = steps;
+    const missingEvidence = countMissingEvidenceDesign(steps);
+    if (missingEvidence) {
+      new Notice(`有 ${missingEvidence} 个关键步骤还没有填写学习单或分享/展示设计；可以先创建，稍后在步骤里补充。`, 9000);
+    }
     this.input.groups = [...this.selectedGroups];
     this.input.title = this.input.title.trim();
     this.close();
@@ -887,21 +984,7 @@ export class EditActivityStepsModal extends Modal {
     private readonly onSubmit: (steps: ActionStep[]) => void,
   ) {
     super(app);
-    this.steps = steps.length
-      ? steps.map((step) => ({
-          id: step.id,
-          content: step.content,
-          duration: step.duration ? String(step.duration) : "",
-          resourcesText: step.resources
-            .map((resource) => [resource.type, resource.title, resource.path || resource.url || ""].filter(Boolean).join(" | "))
-            .join("\n"),
-          goalRefsText: step.goalRefs.join(", "),
-          teacherMovesText: (step.teacherMoves ?? []).join("\n"),
-          studentTasksText: (step.studentTasks ?? []).join("\n"),
-          observationFocusText: (step.observationFocus ?? []).join("\n"),
-          evidencePlanText: (step.evidencePlan ?? []).join("\n"),
-        }))
-      : [newStepDraft("S01")];
+    this.steps = steps.length ? steps.map(stepDraftFromStep) : [newStepDraft("S01")];
   }
 
   onOpen(): void {
@@ -909,7 +992,7 @@ export class EditActivityStepsModal extends Modal {
     const { contentEl } = this;
     contentEl.createEl("p", {
       cls: "la-hint",
-      text: "按顺序编辑步骤。资源每行格式：类型 | 名称 | 路径或链接。关联目标可选。",
+      text: "按顺序编辑步骤。默认只填写步骤内容、时长和关联目标；资源与教师支持可折叠填写。关联目标的步骤会成为关键步骤，需要补充学习单与证据设计。",
     });
     new Setting(contentEl).addButton((button) =>
       button.setButtonText("+ 添加步骤").onClick(() => {
@@ -945,86 +1028,7 @@ export class EditActivityStepsModal extends Modal {
         this.steps.splice(index, 1);
         this.renderSteps();
       };
-
-      new Setting(card)
-        .setName("内容")
-        .addTextArea((area) => {
-          area.setPlaceholder("例如：共读绘本，讨论主人公的选择").setValue(step.content).onChange((value) => {
-            step.content = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("预计时长（分钟）")
-        .addText((text) => {
-          text.inputEl.type = "number";
-          text.inputEl.min = "0";
-          text.setValue(step.duration).onChange((value) => {
-            step.duration = value;
-          });
-        });
-
-      new Setting(card)
-        .setName("资源")
-        .setDesc("每行：类型 | 名称 | 路径或链接；可留空")
-        .addTextArea((area) => {
-          area.setPlaceholder("图书 | 《XXX》 | 素材/XXX.pdf\n学习单 | 我的选择记录单 | 素材/学习单.pdf")
-            .setValue(step.resourcesText)
-            .onChange((value) => {
-              step.resourcesText = value;
-            });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("关联目标（可选）")
-        .setDesc("例如：CCD.3, SDU.1；不填也可以")
-        .addText((text) =>
-          text.setPlaceholder("CCD.3, SDU.1").setValue(step.goalRefsText).onChange((value) => {
-            step.goalRefsText = value;
-          }),
-        );
-
-      new Setting(card)
-        .setName("教师引导")
-        .setDesc("每行一条；本步骤教师说什么、做什么")
-        .addTextArea((area) => {
-          area.setPlaceholder("示范观察方式\n追问和澄清").setValue(step.teacherMovesText).onChange((value) => {
-            step.teacherMovesText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("学生任务")
-        .setDesc("每行一条；本步骤学生具体做什么")
-        .addTextArea((area) => {
-          area.setPlaceholder("记录事实\n访谈店主").setValue(step.studentTasksText).onChange((value) => {
-            step.studentTasksText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("观察点")
-        .setDesc("每行一条；本步骤具体可观察的行为")
-        .addTextArea((area) => {
-          area.setPlaceholder("能复述任务\n观察记录完整").setValue(step.observationFocusText).onChange((value) => {
-            step.observationFocusText = value;
-          });
-          area.inputEl.rows = 2;
-        });
-
-      new Setting(card)
-        .setName("证据")
-        .setDesc("每行一条；本步骤产生的证据")
-        .addTextArea((area) => {
-          area.setPlaceholder("任务卡\n访谈记录").setValue(step.evidencePlanText).onChange((value) => {
-            step.evidencePlanText = value;
-          });
-          area.inputEl.rows = 2;
-        });
+      renderStepFormFields(card, step);
     });
   }
 
@@ -1033,6 +1037,10 @@ export class EditActivityStepsModal extends Modal {
     if (!steps.length) {
       new Notice("至少填写一个行动步骤的内容。");
       return;
+    }
+    const missingEvidence = countMissingEvidenceDesign(steps);
+    if (missingEvidence) {
+      new Notice(`有 ${missingEvidence} 个关键步骤还没有填写学习单或分享/展示设计；可以先保存，稍后补充。`, 9000);
     }
     this.onSubmit(steps);
     this.close();
@@ -1052,6 +1060,8 @@ export class NewSeriesModal extends Modal {
   private primaryFrameworkId = "";
   private supplementary = new Set<string>();
   private selectedTargets = new Map<string, TargetRef>();
+  private evidenceTypes = new Set<string>(["学习单", "分享展示"]);
+  private evidenceNote = "";
 
   constructor(
     app: App,
@@ -1147,6 +1157,34 @@ export class NewSeriesModal extends Modal {
         area.inputEl.rows = 3;
       });
 
+    new Setting(contentEl).setName("评估证据规划").setHeading();
+    contentEl.createEl("p", {
+      cls: "setting-hint",
+      text: "关键步骤（回应发展目标的步骤）应设计学习单，并安排分享或展示；实际收集到的学习单、作品和展示记录才是评估证据。",
+    });
+    const evidenceTypesRow = contentEl.createDiv({ cls: "la-evidence-types" });
+    for (const type of ["学习单", "作品", "分享展示", "观察记录"]) {
+      const label = evidenceTypesRow.createEl("label", { cls: "la-evidence-type" });
+      const checkbox = label.createEl("input", { type: "checkbox" });
+      checkbox.checked = this.evidenceTypes.has(type);
+      checkbox.onchange = () => {
+        if (checkbox.checked) this.evidenceTypes.add(type);
+        else this.evidenceTypes.delete(type);
+      };
+      label.createSpan({ text: type });
+    }
+    new Setting(contentEl)
+      .setName("学习单与证据要求（可选）")
+      .setDesc("例如：每个关键步骤至少一份学习单；每个项目至少一次分享展示。")
+      .addTextArea((area) => {
+        area.setPlaceholder("写下本项目对学习单、分享展示和证据收集的要求")
+          .setValue(this.evidenceNote)
+          .onChange((value) => {
+            this.evidenceNote = value;
+          });
+        area.inputEl.rows = 2;
+      });
+
     new Setting(contentEl)
     new Setting(contentEl)
       .addButton((button) => button.setButtonText("取消").onClick(() => this.close()))
@@ -1193,7 +1231,15 @@ export class NewSeriesModal extends Modal {
       targetListLabel(this.frameworks, target),
     );
             const goalsText = [this.input.goalsText, ...targetLabels].filter(Boolean).join("\n");
-            this.onSubmit({ ...this.input, title: this.input.title.trim(), framework_refs: refs, targets: [...this.selectedTargets.values()], goalsText });
+            this.onSubmit({
+              ...this.input,
+              title: this.input.title.trim(),
+              framework_refs: refs,
+              targets: [...this.selectedTargets.values()],
+              goalsText,
+              evidence_types: [...this.evidenceTypes],
+              evidence_note: this.evidenceNote.trim(),
+            });
           }),
       );
   }

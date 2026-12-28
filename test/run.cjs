@@ -748,6 +748,43 @@ test("inferParticipantsFromText 从姓名栏识别已知学生", () => {
   expect(participants.inferParticipantsFromText("韩梓萱完成了作品。", ["韩梓萱"]), []);
 });
 
+test("normalizeActionSteps 保留学习单与证据设计", () => {
+  const steps = core.normalizeActionSteps([
+    {
+      id: "S01",
+      content: "小组完成桌游规则转化单",
+      duration: 20,
+      goalRefs: ["CCD.1"],
+      evidenceDesign: {
+        worksheetTitle: "桌游规则转化单",
+        worksheetTask: "用原规则→新规则对照表迁移一个机制",
+        sharing: "小组海报展示",
+        evidence: ["学习单", "小组海报"],
+      },
+    },
+    { id: "S02", content: "整理材料" },
+  ]);
+  expect(steps.length, 2);
+  expect(steps[0].evidenceDesign.worksheetTitle, "桌游规则转化单");
+  expect(steps[0].evidenceDesign.sharing, "小组海报展示");
+  expect(steps[0].evidenceDesign.evidence, ["学习单", "小组海报"]);
+  expect(steps[1].evidenceDesign, undefined);
+});
+
+test("normalizeSeriesMeta 保留项目评估证据规划", () => {
+  const meta = core.normalizeSeriesMeta(
+    {
+      series_id: "s1",
+      title: "桌游设计",
+      evidence_types: ["学习单", "分享展示"],
+      evidence_note: "关键步骤至少一份学习单",
+    },
+    "01_项目课程/桌游设计",
+  );
+  expect(meta.evidence_types, ["学习单", "分享展示"]);
+  expect(meta.evidence_note, "关键步骤至少一份学习单");
+});
+
 console.log("");
 console.log(`通过 ${passed} 项，失败 ${failures.length} 项。`);
 if (failures.length) {

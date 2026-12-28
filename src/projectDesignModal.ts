@@ -291,6 +291,30 @@ export class ProjectDesignModal extends Modal {
     outcomes.value = draft.outcomes;
     outcomes.oninput = () => { draft.outcomes = outcomes.value; };
 
+    const evidenceBox = project.createDiv({ cls: "la-design-field" });
+    evidenceBox.createEl("label", { text: "评估证据规划" });
+    const evidenceTypesRow = evidenceBox.createDiv({ cls: "la-evidence-types" });
+    const evidenceTypes = ["学习单", "作品", "分享展示", "观察记录"];
+    draft.evidenceTypes ??= ["学习单", "分享展示"];
+    for (const type of evidenceTypes) {
+      const label = evidenceTypesRow.createEl("label", { cls: "la-evidence-type" });
+      const checkbox = label.createEl("input", { type: "checkbox" });
+      checkbox.checked = draft.evidenceTypes.includes(type);
+      checkbox.onchange = () => {
+        if (checkbox.checked) {
+          if (!draft.evidenceTypes.includes(type)) draft.evidenceTypes.push(type);
+        } else {
+          draft.evidenceTypes = draft.evidenceTypes.filter((item) => item !== type);
+        }
+      };
+      label.createSpan({ text: type });
+    }
+    const evidenceNote = evidenceBox.createEl("textarea");
+    evidenceNote.rows = 2;
+    evidenceNote.placeholder = "例如：每个关键步骤至少一份学习单；每个项目至少一次分享/展示";
+    evidenceNote.value = draft.evidenceNote;
+    evidenceNote.oninput = () => { draft.evidenceNote = evidenceNote.value; };
+
     this.draftEl.createEl("h3", { text: "项目目标" });
     const targets = this.draftEl.createDiv({ cls: "la-design-targets" });
     if (!draft.targets.length) {
@@ -437,6 +461,8 @@ export class ProjectDesignModal extends Modal {
   private renderActivitySteps(container: HTMLElement, activity: DesignActivity): void {
     const box = container.createDiv({ cls: "la-design-steps" });
     box.createDiv({ cls: "la-design-label", text: `行动步骤（${activity.steps.length}）` });
+    const lineList = (text: string): string[] => text.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+
     activity.steps.forEach((step, index) => {
       const row = box.createDiv({ cls: "la-design-step" });
       const head = row.createDiv({ cls: "la-design-step-head" });
@@ -455,13 +481,11 @@ export class ProjectDesignModal extends Modal {
       };
 
       const contentRow = row.createDiv({ cls: "la-design-field" });
-      contentRow.createEl("label", { text: "步骤内容" });
+      contentRow.createEl("label", { text: "步骤内容（学生做什么）" });
       const content = contentRow.createEl("textarea");
       content.rows = 2;
       content.value = step.content;
-      content.oninput = () => {
-        step.content = content.value;
-      };
+      content.oninput = () => { step.content = content.value; };
 
       const grid = row.createDiv({ cls: "la-design-grid" });
       const durationRow = grid.createDiv({ cls: "la-design-field" });
@@ -474,37 +498,83 @@ export class ProjectDesignModal extends Modal {
         if (Number.isFinite(value) && value > 0) step.duration = Math.round(value);
         else delete step.duration;
       };
-
       const goalRow = grid.createDiv({ cls: "la-design-field" });
-      goalRow.createEl("label", { text: "关联目标（可选）" });
+      goalRow.createEl("label", { text: "关联发展目标（可选）" });
       const goal = goalRow.createEl("input", { type: "text" });
       goal.placeholder = "CCD.3, SDU.1";
       goal.value = step.goalRefs.join(", ");
+
+      const evidenceHint = row.createDiv({
+        cls: "la-design-note",
+        text: "关联发展目标后成为关键步骤，请补充学习单与证据设计。",
+      });
+      const evidenceBox = row.createDiv({ cls: "la-design-step-evidence" });
+      const syncEvidence = (): void => {
+        const isKey = step.goalRefs.length > 0;
+        evidenceBox.style.display = isKey ? "" : "none";
+        evidenceHint.style.display = isKey ? "none" : "";
+      };
       goal.oninput = () => {
-        step.goalRefs = goal.value
-          .split(/[，,、;；\n]/)
-          .map((item) => item.trim())
-          .filter(Boolean);
+        step.goalRefs = goal.value.split(/[，,、;；\n]/).map((item) => item.trim()).filter(Boolean);
+        syncEvidence();
       };
 
-      const resourceRow = row.createDiv({ cls: "la-design-field" });
-      resourceRow.createEl("label", { text: "资源" });
+      const ensureDesign = (): NonNullable<ActionStep["evidenceDesign"]> => {
+        step.evidenceDesign ??= {};
+        return step.evidenceDesign;
+      };
+      evidenceBox.createEl("strong", { text: "学习单与证据（关键步骤）" });
+      const worksheetTitleRow = evidenceBox.createDiv({ cls: "la-design-field" });
+      worksheetTitleRow.createEl("label", { text: "学习单名称" });
+      const worksheetTitle = worksheetTitleRow.createEl("input", { type: "text" });
+      worksheetTitle.placeholder = "例如：桌游规则转化单";
+      worksheetTitle.value = step.evidenceDesign?.worksheetTitle ?? "";
+      worksheetTitle.oninput = () => { ensureDesign().worksheetTitle = worksheetTitle.value; };
+      const worksheetTaskRow = evidenceBox.createDiv({ cls: "la-design-field" });
+      worksheetTaskRow.createEl("label", { text: "思维可视化任务 / 核心问题" });
+      const worksheetTask = worksheetTaskRow.createEl("textarea");
+      worksheetTask.rows = 2;
+      worksheetTask.placeholder = "例如：用“原规则 → 新规则”对照表，把一个游戏机制迁移到京西稻桌游";
+      worksheetTask.value = step.evidenceDesign?.worksheetTask ?? "";
+      worksheetTask.oninput = () => { ensureDesign().worksheetTask = worksheetTask.value; };
+      const sharingRow = evidenceBox.createDiv({ cls: "la-design-field" });
+      sharingRow.createEl("label", { text: "分享 / 展示方式" });
+      const sharing = sharingRow.createEl("input", { type: "text" });
+      sharing.placeholder = "例如：小组海报展示，其他组提出一个修改建议";
+      sharing.value = step.evidenceDesign?.sharing ?? "";
+      sharing.oninput = () => { ensureDesign().sharing = sharing.value; };
+      const evidenceRow = evidenceBox.createDiv({ cls: "la-design-field" });
+      evidenceRow.createEl("label", { text: "需要收集的证据材料（每行一条）" });
+      const evidence = evidenceRow.createEl("textarea");
+      evidence.rows = 2;
+      evidence.placeholder = "学习单\n小组海报\n分享展示记录";
+      evidence.value = (step.evidenceDesign?.evidence ?? []).join("\n");
+      evidence.oninput = () => { ensureDesign().evidence = lineList(evidence.value); };
+      const cueRow = evidenceBox.createDiv({ cls: "la-design-field" });
+      cueRow.createEl("label", { text: "观察线索（可选）" });
+      const cue = cueRow.createEl("textarea");
+      cue.rows = 2;
+      cue.placeholder = "只写本步骤特有的观察线索；通用标准来自目标量规";
+      cue.value = (step.evidenceDesign?.observationCues ?? []).join("\n");
+      cue.oninput = () => { ensureDesign().observationCues = lineList(cue.value); };
+      syncEvidence();
+
+      const more = row.createEl("details", { cls: "la-step-more" });
+      more.createEl("summary", { text: "更多教学细节（可选）" });
+      const resourceRow = more.createDiv({ cls: "la-design-field" });
+      resourceRow.createEl("label", { text: "资源（输入材料）" });
       const resources = resourceRow.createEl("textarea");
       resources.rows = 2;
       resources.placeholder = "图书 | 《XXX》 | 素材/XXX.pdf";
       resources.value = designResourceLines(step);
-      resources.oninput = () => {
-        step.resources = parseDesignResourceLines(resources.value);
-      };
-
-      step.teacherMoves ??= [];
-      step.studentTasks ??= [];
-      step.observationFocus ??= [];
-      step.evidencePlan ??= [];
-      this.renderListField(row, "教师引导", step.teacherMoves, "本步骤教师说什么、做什么");
-      this.renderListField(row, "学生任务", step.studentTasks, "本步骤学生具体做什么");
-      this.renderListField(row, "观察点", step.observationFocus, "本步骤具体可观察的行为");
-      this.renderListField(row, "证据", step.evidencePlan, "本步骤产生的证据");
+      resources.oninput = () => { step.resources = parseDesignResourceLines(resources.value); };
+      const supportRow = more.createDiv({ cls: "la-design-field" });
+      supportRow.createEl("label", { text: "教师支持（可选）" });
+      const support = supportRow.createEl("textarea");
+      support.rows = 2;
+      support.placeholder = "只写关键支架和关键提问，不重复步骤内容";
+      support.value = (step.teacherMoves ?? []).join("\n");
+      support.oninput = () => { step.teacherMoves = lineList(support.value); };
     });
     const add = box.createEl("button", { text: "+ 添加步骤" });
     add.onclick = () => {
@@ -596,6 +666,14 @@ export class ProjectDesignModal extends Modal {
         return;
       }
     }
+    const missingEvidence = this.draft.activities.flatMap((activity) => activity.steps).filter((step) => {
+      if (!step.goalRefs.length) return false;
+      const design = step.evidenceDesign;
+      return !design || (!design.worksheetTitle && !design.worksheetTask) || !design.sharing;
+    }).length;
+    if (missingEvidence) {
+      new Notice(`有 ${missingEvidence} 个关键步骤还没有填写学习单或分享/展示设计；可以先创建，稍后在步骤里补充。`, 9000);
+    }
     this.busy = true;
     const notice = new Notice("正在创建项目与行动草稿……", 0);
     try {
@@ -609,6 +687,8 @@ export class ProjectDesignModal extends Modal {
         framework_refs: designTargetsRefs(targets),
         targets: targetRefs,
         student_targets: designStudentOverrides(this.draft),
+        evidence_types: this.draft.evidenceTypes ?? [],
+        evidence_note: this.draft.evidenceNote ?? "",
       };
       const project = await createSeries(this.app, this.settings, projectInput);
       await this.appendProjectDesign(project.notePath);
