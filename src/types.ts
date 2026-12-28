@@ -195,6 +195,56 @@ export interface AssessmentSettings {
   collapsedProjects: string[];
 }
 
+export interface LocalReportImage {
+  clientId: string;
+  assetId?: string;
+  mime: string;
+  dataPath?: string;
+  alt: string;
+  caption: string;
+  publicVisible?: boolean;
+}
+
+export interface LocalLearningStory {
+  schemaVersion: 1;
+  kind: "learning_story";
+  storyId: string;
+  serverId?: string;
+  serverVersion?: number;
+  title: string;
+  projectId: string;
+  projectName: string;
+  actionId: string;
+  actionTitle: string;
+  date: string;
+  participants: string[];
+  author: string;
+  sections: {
+    moment: string;
+    observed: string;
+    aha: string;
+    response: string;
+    next: string;
+  };
+  images: LocalReportImage[];
+  updatedAt: string;
+}
+
+export interface LocalProjectReport {
+  schemaVersion: 1;
+  kind: "project_page";
+  projectId: string;
+  projectName: string;
+  serverId?: string;
+  serverVersion?: number;
+  title: string;
+  tagline: string;
+  intro: string;
+  cover?: LocalReportImage;
+  featuredRecordIds: string[];
+  updatedAt: string;
+}
+
 export const DEFAULT_SETTINGS: AssessmentSettings = {
   dataRoot: "白日梦行动",
   frameworkPath: "白日梦行动/00_素养框架/素养框架.md",

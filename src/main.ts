@@ -73,6 +73,8 @@ import { openStudentDirectory, syncStudentSummariesToOrg } from "./studentDirect
 import { openPublicReview, prepareActionProcessPublicReport, preparePublicReport, prepareStudentPublicReport } from "./publicReport";
 import { ArtifactLinkModal } from "./artifactLinkModal";
 import { AudioImportModal } from "./audioImportModal";
+import { LearningStoriesModal, LearningStoryModal, ProjectReportModal } from "./reportDocsModal";
+import { syncReportDocuments } from "./reportDocs";
 import { suggestArtifactLinks, writeArtifactSuggestions } from "./artifactLinks";
 import { approveReport, isApproved, readReview, requestChanges } from "./review";
 import { PendingReviewsModal, ReviewModal, type PendingReviewItem } from "./reviewModal";
@@ -358,6 +360,25 @@ export default class LiteracyAssessmentPlugin extends Plugin {
 
   async openPath(path: string): Promise<void> {
     await openFile(this.app, path);
+  }
+
+  openLearningStories(record: ActivityRecord): void {
+    new LearningStoriesModal(this.app, this.settings, record, () => this.refreshViews()).open();
+  }
+
+  writeLearningStory(record: ActivityRecord): void {
+    new LearningStoryModal(this.app, this.settings, record, null, () => this.refreshViews()).open();
+  }
+
+  openProjectReport(projectName: string): void {
+    void (async () => {
+      const project = (await listSeriesRecords(this.app, this.settings)).find((item) => item.meta.title === projectName);
+      if (!project) {
+        new Notice("找不到这个项目。");
+        return;
+      }
+      new ProjectReportModal(this.app, this.settings, project, () => this.refreshViews()).open();
+    })();
   }
 
   openImportPlan(): void {
@@ -1254,9 +1275,15 @@ export default class LiteracyAssessmentPlugin extends Plugin {
   async syncOrgData(): Promise<void> {
     try {
       const summary = await syncOrganizationData(this.app, this.settings, () => this.saveSettings());
+      let docs = { pushed: 0, pulled: 0 };
+      try {
+        docs = await syncReportDocuments(this.app, this.settings);
+      } catch (error) {
+        new Notice(`学习故事/项目报告同步失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+      }
       await syncAllRelations(this.app, this.settings);
       new Notice(
-        `组织数据同步完成：学生 ${summary.students}，项目 ${summary.projects}，行动 ${summary.actions}，小组 ${summary.groups}，报告 ${summary.reports}，冲突 ${summary.conflicts}。`,
+        `组织数据同步完成：学生 ${summary.students}，项目 ${summary.projects}，行动 ${summary.actions}，小组 ${summary.groups}，报告 ${summary.reports}，冲突 ${summary.conflicts}；学习故事/项目报告 上传 ${docs.pushed}、拉取 ${docs.pulled}。`,
         12000,
       );
       this.refreshViews();

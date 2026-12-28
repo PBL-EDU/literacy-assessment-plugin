@@ -7,6 +7,7 @@ import type { ActivityRecord, ArtifactKind } from "./types";
 import { SUBFOLDERS } from "./types";
 import { kindLabel } from "./core";
 import { findActionProcessReportPath, listArtifacts, pathExists } from "./vault";
+import { listLocalStories } from "./reportDocs";
 import type LiteracyAssessmentPlugin from "./main";
 
 export const LITERACY_VIEW_TYPE = "literacy-assessment-view";
@@ -168,8 +169,10 @@ export class LiteracyView extends ItemView {
     };
 
     if (projectName !== "暂不归属") {
-      const report = header.createEl("button", { cls: "la-btn", text: "项目报告" });
+      const report = header.createEl("button", { cls: "la-btn", text: "项目成长报告" });
       report.onclick = () => void this.plugin.runSeriesReport(projectName);
+      const projectReport = header.createEl("button", { cls: "la-btn", text: "项目报告" });
+      projectReport.onclick = () => this.plugin.openProjectReport(projectName);
       const overview = header.createEl("button", { cls: "la-btn", text: "项目总览" });
       overview.onclick = () => void this.plugin.runProjectOverview(projectName);
     }
@@ -196,6 +199,7 @@ export class LiteracyView extends ItemView {
     });
 
     const artifacts = await listArtifacts(this.app, activity.folder);
+    const stories = await listLocalStories(this.app, activity);
     const reportPath = (await findActionProcessReportPath(this.app, activity)) ?? "";
     const manifestPath = `${activity.folder}/素材清单.md`;
     const pdfMarkerPath = `${activity.folder}/${SUBFOLDERS.reports}/.pdf-exported`;
@@ -290,6 +294,18 @@ export class LiteracyView extends ItemView {
         : "先把素材放进 素材/ 并扫描";
       if (artifacts.length) linkButton.onclick = () => void this.plugin.openArtifactLinks(activity);
     }
+
+    const storyRow = card.createDiv({ cls: "la-row-assoc" });
+    const writeStory = storyRow.createEl("button", { cls: "la-btn la-btn-small", text: "写学习故事" });
+    writeStory.title = "记录一个 Aha 时刻、观察或孩子原话（可不带图片，不含 level）";
+    writeStory.onclick = () => this.plugin.writeLearningStory(activity);
+    const storyList = storyRow.createEl("button", {
+      cls: "la-btn la-btn-small",
+      text: `学习故事（${stories.length}）`,
+    });
+    storyList.disabled = !stories.length;
+    storyList.title = stories.length ? "查看或编辑这条行动的学习故事" : "还没有学习故事";
+    if (stories.length) storyList.onclick = () => this.plugin.openLearningStories(activity);
 
     const publicRow = card.createDiv({ cls: "la-row-assoc" });
     const publicButton = publicRow.createEl("button", {

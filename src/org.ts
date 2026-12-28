@@ -677,3 +677,21 @@ export async function orgGetReport(id: string): Promise<{ id: string; status: st
     markdown: String(data.version_markdown ?? ""),
   };
 }
+
+export async function orgListDocuments(types = "learning_story,project_page"): Promise<{ documents: Array<Record<string, unknown>> }> {
+  return (await orgGet(`/api/documents?types=${encodeURIComponent(types)}`)) as { documents: Array<Record<string, unknown>> };
+}
+
+export async function orgGetDocument(id: string): Promise<{ document: Record<string, unknown> }> {
+  return (await orgGet(`/api/documents/${encodeURIComponent(id)}`)) as { document: Record<string, unknown> };
+}
+
+export async function orgPushDocument(input: Record<string, unknown>): Promise<{ document: Record<string, unknown> }> {
+  const response = await authorizedRequest("/api/documents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (response.status >= 400) throw new OrgHttpError(response.status, response.text);
+  return JSON.parse(response.text) as { document: Record<string, unknown> };
+}
