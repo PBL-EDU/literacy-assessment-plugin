@@ -261,7 +261,7 @@ export async function prepareActionProcessPublicReport(
     type: "action_process",
     sourceId: reportPath,
     sourceVersion: String(Date.now()),
-    snapshot: await redactPublicSnapshot(app, settings, snapshot as Record<string, unknown>),
+    snapshot: await redactPublicSnapshot(app, settings, snapshot),
   };
   new PublicReportModal(app, draft, async (value) => {
     const publication = await orgCreatePublication({

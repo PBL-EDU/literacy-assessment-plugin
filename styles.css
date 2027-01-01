@@ -485,7 +485,8 @@
 .la-gap-missing { color: var(--text-muted); }
 
 .la-settings-content { display: block; width: 100%; flex-basis: 100%; margin-top: 8px; }
-.setting-item:has(.la-settings-content) { display: block; }
+.setting-item.la-settings-host { display: block; }
+.la-hidden-file-input { display: none; }
 
 
 /* Hide internal framework source folders from the mentor file explorer.
@@ -496,9 +497,6 @@
 .tree-item-self[data-path*="00_框架/_"],
 .tree-item-self[data-path*="/00_框架/_"],
 .tree-item-self[data-path*="/00_框架/."] { display: none; }
-
-.nav-folder:has(> .nav-folder-title[data-path*="00_框架/_"]),
-.tree-item:has(> .tree-item-self[data-path*="00_框架/_"]) { display: none; }
 
 .la-framework-diagnostics { display: flex; flex-direction: column; gap: 10px; }
 .la-framework-diagnostic { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 10px 12px; }

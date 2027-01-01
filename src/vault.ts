@@ -273,7 +273,7 @@ async function moveOrMergeFolder(app: App, oldPath: string, newPath: string): Pr
     }
   }
   if (source.children.length === 0) {
-    await app.vault.delete(source).catch(() => undefined);
+    await app.fileManager.trashFile(source).catch(() => undefined);
   }
 }
 

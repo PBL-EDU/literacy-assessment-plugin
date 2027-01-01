@@ -176,7 +176,7 @@ export async function uploadLocalStory(app: App, record: ActivityRecord, story: 
     assets,
     source: "obsidian",
   });
-  const doc = result.document as Record<string, unknown>;
+  const doc = result.document;
   const structuredServer = doc.structured as Record<string, unknown> | undefined;
   const serverSections = Array.isArray(structuredServer?.sections) ? structuredServer.sections as Array<Record<string, unknown>> : [];
   const serverAssetIds = serverSections.flatMap((section) => Array.isArray(section.blocks) ? section.blocks as Array<Record<string, unknown>> : [])
@@ -297,7 +297,7 @@ export async function uploadLocalProjectReport(app: App, settings: AssessmentSet
     assets,
     source: "obsidian",
   });
-  const doc = result.document as Record<string, unknown>;
+  const doc = result.document;
   report.serverId = String(doc.id ?? report.serverId ?? "");
   report.serverVersion = Number(doc.currentVersion ?? doc.current_version ?? 1);
   const docStructured = doc.structured as Record<string, unknown> | undefined;

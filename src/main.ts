@@ -344,15 +344,17 @@ export default class LiteracyAssessmentPlugin extends Plugin {
       this.app,
       record.meta.title,
       record.meta.steps ?? [],
-      async (steps) => {
-        try {
-          await updateActivitySteps(this.app, record.folder, steps);
-          await syncAllRelations(this.app, this.settings);
-          new Notice("行动步骤已保存。");
-          this.refreshViews();
-        } catch (error) {
-          new Notice(`保存行动步骤失败：${error instanceof Error ? error.message : String(error)}`, 8000);
-        }
+      (steps) => {
+        void (async () => {
+          try {
+            await updateActivitySteps(this.app, record.folder, steps);
+            await syncAllRelations(this.app, this.settings);
+            new Notice("行动步骤已保存。");
+            this.refreshViews();
+          } catch (error) {
+            new Notice(`保存行动步骤失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+          }
+        })();
       },
     );
     modal.open();

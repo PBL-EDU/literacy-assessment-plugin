@@ -22,6 +22,7 @@ export class LiteracySettingTab extends PluginSettingTab {
         desc: "数据位置、框架、组织模式与 AI 服务",
         aliases: ["数据目录", "框架", "组织", "API Key", "DeepSeek"],
         render: (setting) => {
+          setting.settingEl.addClass("la-settings-host");
           const host = setting.settingEl.createDiv({ cls: "la-settings-content" });
           this.renderSettings(host);
         },

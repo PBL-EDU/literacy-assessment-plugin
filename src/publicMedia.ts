@@ -34,13 +34,18 @@ export async function imageToDataUrl(
     const source = `data:${mime};base64,${bytesToBase64(bytes)}`;
     const image = await loadImage(source);
     const scale = Math.min(1, maxWidth / Math.max(1, image.width));
-    const canvas = document.createElement("canvas");
+    const canvas = document.body.createEl("canvas", { cls: "la-hidden-canvas" });
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) {
+      canvas.remove();
+      return null;
+    }
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.72);
+    const result = canvas.toDataURL("image/jpeg", 0.72);
+    canvas.remove();
+    return result;
   } catch {
     return null;
   }

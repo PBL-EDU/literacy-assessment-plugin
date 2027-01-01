@@ -70,7 +70,7 @@ export class LearningStoryModal extends Modal {
     const fileInput = contentEl.createEl("input", { type: "file" });
     fileInput.multiple = true;
     fileInput.accept = "image/jpeg,image/png,image/webp";
-    fileInput.style.display = "none";
+    fileInput.addClass("la-hidden-file-input");
     fileInput.onchange = () => {
       const files = Array.from(fileInput.files ?? []);
       this.imageFiles = files.slice(0, Math.max(0, 6 - this.story.images.length));
@@ -187,7 +187,7 @@ export class ProjectReportModal extends Modal {
     );
     const fileInput = contentEl.createEl("input", { type: "file" });
     fileInput.accept = "image/jpeg,image/png,image/webp";
-    fileInput.style.display = "none";
+    fileInput.addClass("la-hidden-file-input");
     fileInput.onchange = () => { this.coverFile = fileInput.files?.[0] ?? null; };
     if (this.report.cover?.dataPath) contentEl.createEl("p", { cls: "setting-item-description", text: "已有封面；重新选择会替换。" });
     contentEl.createEl("h3", { text: "精选学习故事" });

@@ -107,8 +107,8 @@ export async function syncOrganizationData(
   // records win in v2.3; field-level merge is a later phase.
   for (const change of pulled.changes) {
     const revisionKey = `${change.entityType}:${change.entityId}`;
-    const priorRevision = settings.syncRevisions![revisionKey] ?? 0;
-    settings.syncRevisions![revisionKey] = change.revision;
+    const priorRevision = settings.syncRevisions[revisionKey] ?? 0;
+    settings.syncRevisions[revisionKey] = change.revision;
     if (change.deleted || !change.payload || typeof change.payload !== "object") continue;
     const payload = change.payload as Record<string, unknown>;
     const remoteChanged = priorRevision > 0 && change.revision > priorRevision;
@@ -150,7 +150,7 @@ export async function syncOrganizationData(
         participantsText: Array.isArray(payload.participants) ? payload.participants.join("、") : "",
         goalsText: Array.isArray(payload.goals) ? payload.goals.join("\n") : "",
         steps: Array.isArray(payload.steps) ? payload.steps as never : [],
-        design: (payload.design && typeof payload.design === "object" ? payload.design : {}) as never,
+        design: payload.design && typeof payload.design === "object" ? payload.design : {},
         series: project?.meta.title ?? String(payload.series ?? ""),
         sequence: String(payload.sequence ?? ""),
         groups: Array.isArray(payload.groups) ? payload.groups.map(String) : [],
@@ -195,7 +195,7 @@ export async function syncOrganizationData(
     const key = `${change.entityType}:${change.entityId}`;
     changes.push({ ...change, baseRevision: settings.syncRevisions?.[key] ?? 0 });
     if (change.entityType === "report" && typeof change.payload.path === "string") {
-      settings.syncReportIds![change.payload.path] = change.entityId;
+      settings.syncReportIds[change.payload.path] = change.entityId;
     }
   };
 
@@ -345,7 +345,7 @@ export async function syncOrganizationData(
 
   const pushed = await orgSyncPush(changes);
   for (const accepted of pushed.accepted) {
-    settings.syncRevisions![`${accepted.entityType}:${accepted.entityId}`] = accepted.revision;
+    settings.syncRevisions[`${accepted.entityType}:${accepted.entityId}`] = accepted.revision;
     if (accepted.entityType === "project") summary.projects++;
     if (accepted.entityType === "action") summary.actions++;
     if (accepted.entityType === "group") summary.groups++;
